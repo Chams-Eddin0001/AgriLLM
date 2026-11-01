@@ -1,0 +1,63 @@
+{
+  "project_name": "AgriLLM-experimental",
+  "version": "0.1.0",
+  "description": "Minimal smoke-test configuration",
+  "model": {
+    "vocab_size": 1000,
+    "context_length": 64,
+    "embed_dim": 128,
+    "num_heads": 4,
+    "num_layers": 2,
+    "ff_dim": 512,
+    "dropout": 0.1,
+    "tie_embeddings": true,
+    "activation": "gelu",
+    "layer_norm_eps": 1e-05
+  },
+  "tokenizer": {
+    "vocab_size": 1000,
+    "min_frequency": 1,
+    "special_tokens": [
+      "<pad>",
+      "<unk>",
+      "<bos>",
+      "<eos>"
+    ],
+    "model_type": "bpe",
+    "normalization": "nfkc",
+    "save_path": null
+  },
+  "data": {
+    "raw_dir": "data/raw",
+    "processed_dir": "data/processed",
+    "tokenizer_dir": "data/tokenizer",
+    "evaluation_dir": "data/evaluation",
+    "train_ratio": 0.9,
+    "val_ratio": 0.05,
+    "test_ratio": 0.05,
+    "max_seq_length": 64,
+    "batch_size": 16,
+    "num_workers": 0,
+    "shuffle_train": true,
+    "seed": 42
+  },
+  "training": {
+    "learning_rate": 0.001,
+    "weight_decay": 0.01,
+    "max_epochs": 5,
+    "max_steps": null,
+    "warmup_steps": 10,
+    "grad_clip_norm": 1.0,
+    "gradient_accumulation_steps": 1,
+    "scheduler_type": "cosine",
+    "checkpoint_dir": "checkpoints",
+    "save_every_n_steps": 50,
+    "keep_last_n_checkpoints": 3,
+    "log_dir": "logs",
+    "log_every_n_steps": 5,
+    "eval_every_n_steps": 25,
+    "seed": 42,
+    "device": "cpu",
+    "use_amp": false
+  }
+}
