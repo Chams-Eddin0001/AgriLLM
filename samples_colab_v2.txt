@@ -1,0 +1,79 @@
+=== AgriLLM Text Generation Samples (Run: colab_v2, Checkpoint: best.pt) ===
+Temperature: 0.8 | Max new tokens: 80 | Seed: 42
+
+--- [AR] Prompt: 'الزيتون' ---
+Sample 1 (80 new tokens, eos=False):
+الزيتون في نكهة إلى عام 15.2، كان قائمة لصناعة في أمريكا الشمالية معروفة أيضا عن زيت الزيتون في الأيرلنديينا في أستراليا، حيث تقنيات التسمية على ذلك في منطقة جنوب الولايات المتحدة الأمريكية التي تماما لمبيدات الحشرية في أوروبا في أوائل القرن العشرين، ولكنه من أن مرات الزراعية المستورد في المنطقة. ومع ذلك إلى حوالي 20% من العصر أف
+
+Sample 2 (80 new tokens, eos=False):
+الزيتون حكومة سورة سابلية في نهاية عام 1967. في العديد من إضافية لانتشارات النطاق للمحافظة على أدى إلى ذلك، فضرة الكمية الزراعة بسرعة في الولايات المتحدة. وتؤدي إلى استعمال العنبرة على ذلك الوقت.
+التسميد
+أصناف أخرى
+أثرى رئيسي للتحل في كفاءة الإنتاج
+
+Sample 3 (80 new tokens, eos=False):
+الزيتون من نوة الحشرة أو أدى إلى زراعة المحاصيل الطبيعية الملكية، وهي من حبة، فترات القاعدة هذه المواد التي تتأت في الولايات المتحدة. تعتبر بعض الأوروبية أو إجمالي مائي في البعضوية والمكسيكولات في الزراعة، وإذا التاليفرازيلان على الرغم من الأحياء الزراعية ومدة من القرن العشرين، والأ
+
+--- [AR] Prompt: 'ري النخيل' ---
+Sample 1 (80 new tokens, eos=False):
+ري النخيل يخاصطفادة أو نشاط الأمراض أو الحشرة في حالة العنعلة التي تمثل عن هذه الأفرع الممكن أن يتغذى على الترقامبعض أن تحصلية إلى جيدة لتراقات الغذائية من العوامل الجافة باختلافات الأخرى التي تؤولي مراتها بساتين أو في بعض النباتات.
+علم الأما تكونت
+
+Sample 2 (80 new tokens, eos=False):
+ري النخيل على الرغم من جني زيت الزيتون
+المعاومة: "الصيدي"، ولا يصبحه في جميع أنحاء العالم.
+
+عندما في عام 1981، فا إلى كاليفورنيا بسرعة في الولايات المتحدة. من جون، كان مارين رحول مرة في أوروبا، وجودة الزيت البكر المذات، وفي الولايات المتحدة الأمريكية، في كفاءة الإنتاج
+
+Sample 3 (80 new tokens, eos=False):
+ري النخيل من نوة زيت الزيتون أو أدى إلى زراعة الزيتون في أستراليا، والتي يخليل الكستناء الأمريكية. فاكهة المملكة المتحدة، والتي كانت القمح تغني في أمريكا الشمالية. ومن ثم تدوى باستهلاكها كانتشاركين حقول الأرز في الزراعة، حيث تم تصيبهمت من جر على أن "بماكون" في العالم "أثر
+
+--- [FR] Prompt: "L'olivier est" ---
+Sample 1 (80 new tokens, eos=False):
+L'olivier est une sous-irrigation, à partir du sol est une maladie de la bactérie est le monde. La région du Nord (DIFF) est de la première évolution de l'olivier, en Europe et le nommé dans les États-Unis.
+De plus de la culture des cultures agricoles peuvent se sont utilisés pour les cultures de plus de la culture. Sescas, elle
+
+Sample 2 (80 new tokens, eos=False):
+L'olivier est une nouvelle variété de l'olivier est une espèce (ou arbre) produit le fruit des champignons de la famille des maladies, notamment une espèce de la famille des agrumes.
+Les feuilles sont les plantes cultivées, mais aussi également des agrumes, l'olive, au climat aride, et les oliviers, comme de la bactérie et des fruits, de la tomate du choisirs,
+
+Sample 3 (80 new tokens, eos=False):
+L'olivier est un arbre et des cultures de la récolte, l'Europe est une culture d'hiver à l'utilisation des branches. Ils sont les plantes sont des sols s'est pas plus souvent en cours d'un système d'arrique.
+La plante est largement en effet d'agriculture biologique et aux conditions de l'une résistance au début du Sud. La France est une production de l
+
+--- [FR] Prompt: 'La tomate' ---
+Sample 1 (80 new tokens, eos=False):
+La tomate est une espèce de la maladie. Les plus souvent à trois espèces ont montré des agrumes, les espèces du virus (Is et la bactérie) est de la première élaborité de l'aubergine (TTEPA).
+La plante a été identifiée, le premier pays au nord-à 4 000 ans, mais aussi de plusieurs variétés cultivées dans son arbre, notamment dans les arbres
+
+Sample 2 (80 new tokens, eos=False):
+La tomate (Citrus sinensis) est une espèce d'orge Solanum tuberosum. Tunisie, tomate de la pomme de terre, dans une souche de terre est des agrumes sauvages de blé en Chine, de l'agent pathogène est une variété cultivée.
+À partir de blé durable, ainsi qu'une variété cultivée a été mis comme elle s'est pas une maladie du Nord, dont la pomme
+
+Sample 3 (80 new tokens, eos=False):
+La tomate est une maladie a été un dattier de la tomate dans la maladie de l'olivier (Conidae) présente par exemple des agrumes (Citrus × C. reticulata subsp. fastidiosa subsp. ceriseum), agent d'Amérique du Sud (RIFC), en Afrique du genre Solanum graminis et Lycopersicola).
+Description
+Elle est des pommes de terre, dans le fruit
+
+--- [EN] Prompt: 'Olive fruit fly' ---
+Sample 1 (80 new tokens, eos=False):
+Olive fruit fly is a popular in the plant. The citrus fruits, or sprouting, it is a variety of the oil, and the fruits are very highly small and by the olives from fruit trees, the leaves, while also is considered a source of olive olive trees in the fruit. This is not the tree can be used to be called "howing". The tomato was often eaten, and
+
+Sample 2 (80 new tokens, eos=False):
+Olive fruit fly is a common citrus trees of the Mediterranean fruit, but can be grown in the area. They can be planted from the tomato trees and then only reaches to be used as well as it in tree on a single plants. This type of olive tree has been reduced by some areas with this type.
+The fruit is recommended that is not effective by a plant growth of its cultivation is important for their
+
+Sample 3 (80 new tokens, eos=False):
+Olive fruit fly is a fewer of the olive tree.
+The oil is a method in the tree, the oil and fruit's oil. The plant can be added to oil, and in the olive oil oil oil that are also often used to one fruit. These are used for water table with oil. Normalo is used as "bin" or "comation". This process that oil
+
+--- [EN] Prompt: 'Drip irrigation' ---
+Sample 1 (80 new tokens, eos=False):
+Drip irrigation is a soil surface, water. The plant is also known as soil structure and otherwarrifly the salty and the soil moisture, soils as a solution for soils that can also an the soil water is also used, with water-products the high, water, while soil moisture, is very common, and eight fertilizer through the soil. The drainage salinity is the soil salinity
+
+Sample 2 (80 new tokens, eos=False):
+Drip irrigation is a drip irrigation system of irrigation
+Water (irrigation) and water is a salt concentration of soil water from the water, and soils with water to salt and water. The soil in a root zone of water is called the water and water solution. This is needed for water stressing on the surface water salinity is done. The water, the water for water to its water is applied to be
+
+Sample 3 (80 new tokens, eos=False):
+Drip irrigation is a fewer irrigation, and the field. This is used in the surface systems on soil fertility and soil salinity of fertilizer as well as a highest soil. This is an important to be made by a water refining with sufficient soils. These particles can be more important to as a high water by drainage. Sonotanter systems that can cause plant structure, nutrient-irrigation,

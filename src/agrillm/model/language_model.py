@@ -122,12 +122,15 @@ class AgriLLMModel(nn.Module):
         self,
         input_ids: torch.Tensor,
         targets: torch.Tensor | None = None,
+        attention_mask: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
         """
         Args:
             input_ids: Token IDs of shape (batch_size, seq_len).
             targets: Target token IDs of shape (batch_size, seq_len).
                      If provided, computes cross-entropy loss.
+            attention_mask: Optional mask of shape (batch_size, seq_len)
+                            where 1 indicates valid token and 0 indicates padding.
 
         Returns:
             Dictionary with:
@@ -151,7 +154,7 @@ class AgriLLMModel(nn.Module):
 
         # Pass through Transformer blocks
         for block in self.blocks:
-            x = block(x)
+            x = block(x, attention_mask=attention_mask)
 
         # Final layer normalization
         x = self.final_ln(x)

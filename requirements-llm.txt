@@ -1,0 +1,11 @@
+# AgriLLM - fine-tuned LLM + RAG (install on top of requirements.txt)
+# Training (Colab T4 / any CUDA GPU):  pip install -r requirements.txt -r requirements-llm.txt
+# On Colab with Unsloth:  see colab/agrillm_train_gemma.ipynb (installs automatically)
+transformers>=4.51.0
+peft>=0.14.0
+accelerate>=1.0.0
+bitsandbytes>=0.45.0
+sentence-transformers>=3.0.0
+pypdf>=4.0.0
+datasets>=3.0.0
+trl>=0.12.0

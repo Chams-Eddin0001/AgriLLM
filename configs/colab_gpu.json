@@ -1,0 +1,64 @@
+{
+  "project_name": "AgriLLM-colab-gpu",
+  "version": "0.4.0",
+  "description": "Colab GPU V4 — 17.4M params, 2686 docs (985K words), 30 epochs",
+  "model": {
+    "vocab_size": 8000,
+    "context_length": 256,
+    "embed_dim": 384,
+    "num_heads": 8,
+    "num_layers": 8,
+    "ff_dim": 1536,
+    "dropout": 0.1,
+    "tie_embeddings": true,
+    "activation": "gelu",
+    "layer_norm_eps": 1e-05
+  },
+  "tokenizer": {
+    "vocab_size": 8000,
+    "min_frequency": 2,
+    "special_tokens": [
+      "<pad>",
+      "<unk>",
+      "<bos>",
+      "<eos>"
+    ],
+    "model_type": "bpe",
+    "normalization": "nfkc",
+    "save_path": null
+  },
+  "data": {
+    "raw_dir": "data/raw",
+    "processed_dir": "data/processed",
+    "tokenizer_dir": "data/tokenizer",
+    "evaluation_dir": "data/evaluation",
+    "train_ratio": 0.9,
+    "val_ratio": 0.05,
+    "test_ratio": 0.05,
+    "max_seq_length": 256,
+    "batch_size": 64,
+    "num_workers": 2,
+    "shuffle_train": true,
+    "seed": 42
+  },
+  "training": {
+    "learning_rate": 0.0003,
+    "weight_decay": 0.01,
+    "max_epochs": 30,
+    "max_steps": null,
+    "warmup_steps": 200,
+    "grad_clip_norm": 1.0,
+    "gradient_accumulation_steps": 1,
+    "scheduler_type": "cosine",
+    "checkpoint_dir": "checkpoints",
+    "save_every_n_steps": 141,
+    "keep_last_n_checkpoints": 3,
+    "log_dir": "logs",
+    "log_every_n_steps": 10,
+    "eval_every_n_steps": 141,
+    "early_stopping_patience": 5,
+    "seed": 42,
+    "device": "cuda",
+    "use_amp": true
+  }
+}

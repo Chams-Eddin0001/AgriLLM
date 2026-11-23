@@ -70,10 +70,50 @@ AgriLLM/
 └── README.md
 ```
 
+## Train, evaluate, serve
+
+```bash
+# Smoke test the full pipeline (tiny model, seed data)
+python scripts/train.py --config configs/experimental.json --run-name smoke
+
+# Add real documents: put files in data/raw/ + data/raw/manifest.jsonl, then
+python scripts/ingest_real_data.py
+python scripts/train_tokenizer.py
+python scripts/train.py --config configs/research.json --run-name v1
+
+# Serve for AgriConnect (see docs/AGRICONNECT_INTEGRATION.md)
+AGRILLM_CHECKPOINT=checkpoints/v1/best.pt uvicorn agrillm.inference.server:app --port 8001
+```
+
+The 20 seed documents are **synthetic pipeline-test data**, not real FAO/INRAE content.
+
+## Fine-tuned LLM + RAG (recommended)
+
+The from-scratch model above cannot learn facts from this amount of data (val loss plateaus ~4.3).
+The recommended path is a pretrained multilingual instruct model (default `google/gemma-3-4b-it`,
+strong Arabic/French/English), QLoRA-fine-tuned on the Q&A set, with retrieval over the knowledge base.
+
+```bash
+pip install -r requirements.txt -r requirements-llm.txt
+
+python scripts/prepare_sft_data.py      # Q&A docs -> data/sft/{train,val}.jsonl
+python scripts/build_rag_index.py       # all docs/PDF chunks -> data/rag/
+python scripts/finetune_qlora.py        # needs a CUDA GPU (Colab T4 is enough)
+#   smaller / easier to serve on CPU:  --model google/gemma-3-1b-it
+
+# Serve (same /generate API as before, response also includes `sources`)
+AGRILLM_BACKEND=llm AGRILLM_ADAPTER=checkpoints/llm/agri-gemma-v1 \
+  uvicorn agrillm.inference.server:app --port 8001
+```
+
+On Colab: open `colab/agrillm_train_gemma.ipynb` in Google Colab (GPU runtime),
+which downloads 230K+ agricultural Q&A pairs from HuggingFace and trains with Unsloth.
+Then download `checkpoints/llm/agri-gemma-v1/` and `data/rag/`.
+
 ## License
 
 See [LICENSE](LICENSE).
 
 ## Status
 
-🚧 Under active development — Phase 1 (Foundation)
+🚧 Under active development — pipeline complete (data → tokenizer → train → eval → API); needs real data. See [docs/ROADMAP.md](docs/ROADMAP.md).

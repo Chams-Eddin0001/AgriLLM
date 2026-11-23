@@ -68,7 +68,7 @@ def test_model_config_validation():
     except ValueError:
         print("  ✓ Rejects dropout=1.0")
 
-    return errors
+    assert errors == 0
 
 
 def test_data_config_validation():
@@ -82,7 +82,7 @@ def test_data_config_validation():
     except ValueError:
         print("  ✓ Rejects split ratios not summing to 1.0")
 
-    return errors
+    assert errors == 0
 
 
 def test_training_config_validation():
@@ -103,7 +103,7 @@ def test_training_config_validation():
     except ValueError:
         print("  ✓ Rejects gradient_accumulation_steps=0")
 
-    return errors
+    assert errors == 0
 
 
 def test_experimental_config():

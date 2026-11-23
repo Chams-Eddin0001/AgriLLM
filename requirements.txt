@@ -14,5 +14,9 @@ numpy>=1.24.0
 # Utilities
 tqdm>=4.65.0
 
+# Serving (optional, only needed for the HTTP API used by AgriConnect)
+fastapi>=0.110.0
+uvicorn>=0.27.0
+
 # Testing
 pytest>=7.0.0

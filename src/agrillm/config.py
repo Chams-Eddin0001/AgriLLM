@@ -153,6 +153,8 @@ class TrainingConfig:
     log_dir: str = "logs"
     log_every_n_steps: int = 10
     eval_every_n_steps: int = 100
+    # Early stopping
+    early_stopping_patience: Optional[int] = None
     # Reproducibility
     seed: int = 42
     # Device

@@ -70,10 +70,16 @@ class CausalSelfAttention(nn.Module):
         )
         self.register_buffer("causal_mask", causal_mask)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        x: torch.Tensor,
+        attention_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
         """
         Args:
             x: Input tensor of shape (batch_size, seq_len, embed_dim).
+            attention_mask: Optional boolean or binary mask of shape (batch_size, seq_len)
+                            where 1 (or True) indicates a valid token and 0 (or False) indicates padding.
 
         Returns:
             Output tensor of shape (batch_size, seq_len, embed_dim).
@@ -103,8 +109,15 @@ class CausalSelfAttention(nn.Module):
             float("-inf"),
         )
 
-        # Softmax and dropout
+        # Apply key padding mask if provided: prevent attending to padding positions
+        if attention_mask is not None:
+            # attention_mask shape: (B, T) -> (B, 1, 1, T)
+            key_mask = (attention_mask == 0).unsqueeze(1).unsqueeze(2)
+            attn_weights = attn_weights.masked_fill(key_mask, float("-inf"))
+
+        # Softmax and nan_to_num (prevents NaN when an entire row is masked, e.g. for padding queries)
         attn_weights = F.softmax(attn_weights, dim=-1)
+        attn_weights = torch.nan_to_num(attn_weights, nan=0.0)
         attn_weights = self.attn_dropout(attn_weights)
 
         # Apply attention to values: (B, H, T, T) @ (B, H, T, D) -> (B, H, T, D)

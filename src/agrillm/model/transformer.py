@@ -65,16 +65,21 @@ class TransformerBlock(nn.Module):
             activation=activation,
         )
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        x: torch.Tensor,
+        attention_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
         """
         Args:
             x: Input tensor of shape (batch_size, seq_len, embed_dim).
+            attention_mask: Optional mask of shape (batch_size, seq_len).
 
         Returns:
             Output tensor of shape (batch_size, seq_len, embed_dim).
         """
         # Self-attention with residual connection (Pre-LN)
-        x = x + self.attention(self.ln1(x))
+        x = x + self.attention(self.ln1(x), attention_mask=attention_mask)
 
         # Feed-forward with residual connection (Pre-LN)
         x = x + self.feed_forward(self.ln2(x))
