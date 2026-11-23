@@ -28,10 +28,15 @@ data/evaluation/*
 !data/evaluation/.gitkeep
 data/tokenizer/*
 !data/tokenizer/.gitkeep
+data/rag/*
+data/sft/*
+data/combined_sft/*
 checkpoints/*
 !checkpoints/.gitkeep
 logs/*
 !logs/.gitkeep
+*.tar.gz
+agrillm_colab_results*/
 
 # System
 .DS_Store
