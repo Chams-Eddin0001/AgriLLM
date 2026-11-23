@@ -21,7 +21,7 @@ import numpy as np
 import torch
 
 VALID_LANGS = ("ar", "tn", "fr", "en")
-DEFAULT_BASE = "google/gemma-3-4b-it"
+DEFAULT_BASE = "unsloth/gemma-3-4b-it-unsloth-bnb-4bit"
 EMBED_MODEL = "intfloat/multilingual-e5-small"
 
 SYSTEM = {
@@ -91,11 +91,21 @@ class LLMGenerator:
     ) -> "LLMGenerator":
         from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
-        if base_model is None and adapter_dir and (Path(adapter_dir) / "base_model.txt").exists():
-            base_model = (Path(adapter_dir) / "base_model.txt").read_text(encoding="utf-8").strip()
+        if base_model is None and adapter_dir:
+            cfg_file = Path(adapter_dir) / "adapter_config.json"
+            if cfg_file.exists():
+                import json
+                try:
+                    with open(cfg_file) as f:
+                        base_model = json.load(f).get("base_model_name_or_path")
+                except Exception:
+                    pass
+            if not base_model and (Path(adapter_dir) / "base_model.txt").exists():
+                base_model = (Path(adapter_dir) / "base_model.txt").read_text(encoding="utf-8").strip()
         base_model = base_model or DEFAULT_BASE
 
-        tok = AutoTokenizer.from_pretrained(base_model)
+        tok_source = adapter_dir if adapter_dir and (Path(adapter_dir) / "tokenizer_config.json").exists() else base_model
+        tok = AutoTokenizer.from_pretrained(tok_source)
         if torch.cuda.is_available():
             bnb = BitsAndBytesConfig(
                 load_in_4bit=True,
