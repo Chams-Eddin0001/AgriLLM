@@ -76,6 +76,66 @@ class Retriever:
         ]
 
 
+class GGUFGenerator:
+    def __init__(self, gguf_path: str | Path, retriever: Optional[Retriever] = None, n_gpu_layers: int = 15):
+        from llama_cpp import Llama
+
+        self.llm = Llama(
+            model_path=str(gguf_path),
+            n_ctx=2048,
+            n_gpu_layers=n_gpu_layers,
+            verbose=False,
+        )
+        self.retriever = retriever
+
+    def _messages(self, prompt: str, lang: str, hits: list[dict]) -> list[dict]:
+        sys_prompt = SYSTEM.get(lang, SYSTEM["en"])
+        if hits:
+            ctx = "\n\n".join(f"[{i + 1}] {h['text'][:1200]}" for i, h in enumerate(hits))
+            header = {"ar": "مراجع:", "fr": "Notes de référence :"}.get(lang, "Reference notes:")
+            sys_prompt = f"{sys_prompt}\n\n{header}\n{ctx}"
+        return [{"role": "system", "content": sys_prompt}, {"role": "user", "content": prompt}]
+
+    def generate(
+        self,
+        prompt: str,
+        lang: Optional[str] = None,
+        max_new_tokens: int = 256,
+        temperature: float = 0.3,
+        top_k: Optional[int] = 40,
+        top_p: Optional[float] = 0.9,
+        repetition_penalty: float = 1.05,
+        seed: Optional[int] = None,
+    ) -> dict[str, Any]:
+        if lang is not None and lang not in VALID_LANGS:
+            raise ValueError(f"lang must be one of {VALID_LANGS} or None, got {lang!r}")
+        lang_eff = "ar" if lang == "tn" else (lang or detect_lang(prompt))
+
+        hits = self.retriever.search(prompt) if self.retriever else []
+        msgs = self._messages(prompt, lang_eff, hits)
+
+        response = self.llm.create_chat_completion(
+            messages=msgs,
+            max_tokens=max_new_tokens,
+            temperature=temperature if temperature > 0 else 0.0,
+            top_p=top_p or 0.9,
+            repeat_penalty=repetition_penalty,
+            seed=seed,
+        )
+        choice = response["choices"][0]["message"]
+        usage = response.get("usage", {})
+        return {
+            "text": choice.get("content", "").strip(),
+            "prompt_tokens": usage.get("prompt_tokens", 0),
+            "new_tokens": usage.get("completion_tokens", 0),
+            "stopped_by_eos": response["choices"][0].get("finish_reason") == "stop",
+            "sources": [
+                {"doc_id": h["doc_id"], "title": h["title"], "source": h["source"], "score": round(h["score"], 3)}
+                for h in hits
+            ],
+        }
+
+
 class LLMGenerator:
     def __init__(self, model, tokenizer, retriever: Optional[Retriever] = None):
         self.model = model.eval()
@@ -88,7 +148,29 @@ class LLMGenerator:
         adapter_dir: Optional[str] = None,
         base_model: Optional[str] = None,
         rag_dir: Optional[str] = None,
-    ) -> "LLMGenerator":
+    ) -> Any:
+        import os
+        import glob
+
+        # 1. Check for GGUF model first (optimal for CPU & 2GB VRAM)
+        gguf_path = os.environ.get("AGRILLM_GGUF_PATH")
+        if not gguf_path:
+            candidates = (
+                glob.glob("checkpoints/*.gguf")
+                + glob.glob("checkpoints/*/*.gguf")
+                + glob.glob("checkpoints/*/*/*.gguf")
+            )
+            if candidates:
+                gguf_path = candidates[0]
+
+        if gguf_path and Path(gguf_path).exists():
+            print(f"Loading high-performance GGUF model from {gguf_path}...")
+            retriever = None
+            if rag_dir and (Path(rag_dir) / "embeddings.npy").exists():
+                retriever = Retriever(rag_dir, device="cpu")
+            return GGUFGenerator(gguf_path, retriever=retriever)
+
+        # 2. Fall back to PyTorch/PEFT
         from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
         if base_model is None and adapter_dir:
