@@ -39,15 +39,28 @@ def main() -> None:
                 if not line.strip():
                     continue
                 d = json.loads(line)
-                text = d.get("clean_text", "").strip()
+                if "messages" in d and len(d["messages"]) >= 3:
+                    q = d["messages"][1]["content"].strip()
+                    a = d["messages"][2]["content"].strip()
+                    lang = d.get("lang", "en")
+                    prefix = "سؤال:" if lang in ("ar", "tn") else "Q:"
+                    ans_prefix = "جواب:" if lang in ("ar", "tn") else "A:"
+                    text = f"{prefix} {q}\n{ans_prefix} {a}"
+                    title = q[:80]
+                    doc_id = f"SFT-{len(docs):05d}"
+                else:
+                    text = d.get("clean_text", "").strip()
+                    title = d.get("title", "")
+                    doc_id = d.get("doc_id", f"DOC-{len(docs):05d}")
+                    lang = d.get("language", "")
                 if len(text) < 40:
                     continue
                 docs.append(
                     {
-                        "doc_id": d.get("doc_id"),
-                        "title": d.get("title", ""),
-                        "language": d.get("language", ""),
-                        "source": d.get("source_url", ""),
+                        "doc_id": doc_id,
+                        "title": title,
+                        "language": lang,
+                        "source": d.get("source_url", d.get("source", "AgriLLM")),
                         "text": text,
                     }
                 )
