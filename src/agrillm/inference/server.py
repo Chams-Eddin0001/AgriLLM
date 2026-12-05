@@ -21,8 +21,11 @@ browser, so the API key is not exposed. See docs/AGRICONNECT_INTEGRATION.md.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hmac
 import os
+import re
 from contextlib import asynccontextmanager
 from typing import Any, Optional
 
@@ -59,6 +62,68 @@ class GenerateResponse(BaseModel):
     disclaimer: str = DISCLAIMER
 
 
+MAX_IMAGE_BYTES = 4 * 1024 * 1024  # 4 MB
+_DATA_URI_RE = re.compile(r"^data:image/(jpeg|jpg|png|webp);base64,(.+)$", re.IGNORECASE | re.DOTALL)
+
+
+def _validate_image_base64(raw: str) -> tuple[str, str]:
+    """Validate base64 image (jpeg/png/webp, max 4 MB decoded) and return (clean_b64, mime_type)."""
+    s = raw.strip()
+    m = _DATA_URI_RE.match(s)
+    b64_part = m.group(2).strip() if m else s
+    try:
+        decoded = base64.b64decode(b64_part, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid base64 image: {exc}") from exc
+
+    if not decoded or len(decoded) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=422, detail="Image size must be between 1 byte and 4 MB")
+
+    if decoded.startswith(b"\xff\xd8\xff"):
+        mime = "image/jpeg"
+    elif decoded.startswith(b"\x89PNG\r\n\x1a\n"):
+        mime = "image/png"
+    elif len(decoded) >= 12 and decoded[:4] == b"RIFF" and decoded[8:12] == b"WEBP":
+        mime = "image/webp"
+    else:
+        raise HTTPException(status_code=422, detail="Unsupported image format. Use JPEG, PNG, or WebP.")
+
+    return base64.b64encode(decoded).decode("ascii"), mime
+
+
+class CureAdvice(BaseModel):
+    organic: list[str] = []
+    chemical: list[str] = []
+    prevention: list[str] = []
+
+
+class DiagnoseRequest(BaseModel):
+    image_base64: str = Field(..., min_length=16, max_length=6_000_000)
+    crop: Optional[str] = Field(None, max_length=100)
+    lang: Optional[str] = Field(None, description="ar | tn | fr | en")
+
+
+class DiagnoseCandidate(BaseModel):
+    disease_id: str = "unknown"
+    display_name: str = "غير مؤكد"
+    likelihood: str = "medium"
+    matching_signs: str = ""
+
+
+class DiagnoseResponse(BaseModel):
+    is_plant: bool = True
+    crop: Optional[str] = None
+    likely_disease: Optional[str] = None
+    confidence: float = Field(0.0, ge=0.0, le=1.0)
+    visible_signs: list[str] = []
+    candidates: list[DiagnoseCandidate] = []
+    diagnosis_status: str = "uncertain"
+    symptoms: list[str] = []
+    cure: CureAdvice = Field(default_factory=CureAdvice)
+    needs_better_photo: bool = False
+    disclaimer: str = ""
+
+
 def _check_key(x_api_key: Optional[str] = Header(default=None)) -> None:
     expected = os.environ.get("AGRILLM_API_KEY")
     if not expected:
@@ -93,7 +158,11 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "model_loaded": state["gen"] is not None}
+        return {
+            "status": "ok",
+            "model_loaded": state["gen"] is not None,
+            "vision_enabled": bool(getattr(state["gen"], "vision_enabled", False)),
+        }
 
     @app.post("/generate", response_model=GenerateResponse, dependencies=[Depends(_check_key)])
     def generate(req: GenerateRequest):
@@ -117,6 +186,35 @@ def create_app() -> FastAPI:
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e))
         return GenerateResponse(**out)
+
+    @app.post("/diagnose", response_model=DiagnoseResponse, dependencies=[Depends(_check_key)])
+    def diagnose(req: DiagnoseRequest):
+        gen = state["gen"]
+        if gen is None:
+            raise HTTPException(
+                status_code=503,
+                detail="No model loaded. Set AGRILLM_GGUF_PATH or AGRILLM_CHECKPOINT.",
+            )
+        if not hasattr(gen, "diagnose") or not getattr(gen, "vision_enabled", False):
+            raise HTTPException(
+                status_code=503,
+                detail="Vision projector (mmproj) not loaded. Set AGRILLM_MMPROJ_PATH or place checkpoints/mmproj-*.gguf.",
+            )
+        clean_b64, mime_type = _validate_image_base64(req.image_base64)
+        try:
+            out = gen.diagnose(
+                image_base64=clean_b64,
+                mime_type=mime_type,
+                crop=req.crop,
+                lang=req.lang,
+            )
+            return DiagnoseResponse(**out)
+        except ValueError as e:
+            print(f"[AgriLLM] ValueError in /diagnose: {e}")
+            raise HTTPException(status_code=422, detail=str(e))
+        except Exception as e:
+            print(f"[AgriLLM] Exception in /diagnose: {e}")
+            raise HTTPException(status_code=502, detail=f"Vision inference error: {e}")
 
     return app
 
