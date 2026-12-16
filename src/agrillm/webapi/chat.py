@@ -334,6 +334,16 @@ def chat_sse(
             for h in rag_hits
         ]
 
+        # 1b. Uploaded user document RAG (untrusted data only)
+        from agrillm.webapi.uploads import search_user_doc_chunks
+
+        doc_hits = search_user_doc_chunks(user_id=user_id, query=last_user_msg, gen=gen, conversation_id=conv_id, k=3)
+        if doc_hits:
+            step_docs = {"step": "docs", "detail": f"Retrieved {len(doc_hits)} excerpt(s) from uploaded files."}
+            reasoning_steps.append(step_docs)
+            yield _sse_event("reasoning", step_docs)
+        doc_snippets = [f"[{d['filename']}] {d['snippet']}" for d in doc_hits]
+
         # 2. Token-budgeted multi-turn prompt
         n_ctx = int(os.environ.get("AGRILLM_CTX_SIZE", "3584"))
         sys_prompt = f"{SYSTEM.get(lang_eff, SYSTEM['en'])}\n\n{WEB_SYSTEM_SUFFIX.get(lang_eff, WEB_SYSTEM_SUFFIX['en'])}"
@@ -343,6 +353,7 @@ def chat_sse(
             history=history_dicts,
             rolling_summary=rolling_summary,
             rag_snippets=rag_snippets,
+            doc_snippets=doc_snippets,
             n_ctx=n_ctx,
             max_new_tokens=req.max_new_tokens,
         )
@@ -354,8 +365,8 @@ def chat_sse(
         reasoning_steps.append(step_gen)
         yield _sse_event("reasoning", step_gen)
 
-        if rag_sources:
-            yield _sse_event("sources", {"rag": rag_sources, "web": [], "docs": []})
+        if rag_sources or doc_hits:
+            yield _sse_event("sources", {"rag": rag_sources, "web": [], "docs": doc_hits})
 
         # 3. Stream tokens
         full_text_parts: list[str] = []
@@ -380,7 +391,7 @@ def chat_sse(
             conv_id,
             user_id,
             full_text,
-            {"reasoning": reasoning_steps, "sources": {"rag": rag_sources, "web": [], "docs": []}},
+            {"reasoning": reasoning_steps, "sources": {"rag": rag_sources, "web": [], "docs": doc_hits}},
             new_summary,
         )
         yield _sse_event("done", {"message_id": assistant_msg_id, "title": conv_title, "stopped": False})

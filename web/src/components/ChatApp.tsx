@@ -2,12 +2,15 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Camera,
   Check,
   ChevronDown,
   ChevronRight,
   Copy,
   Download,
   Edit3,
+  FileText,
+  ImagePlus,
   Menu,
   Moon,
   Paperclip,
@@ -27,6 +30,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { DiagnosisCard } from "./DiagnosisCard";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { apiFetch, setCsrfToken } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -69,6 +73,12 @@ export function ChatApp() {
   const [openReasoning, setOpenReasoning] = useState<Record<string, boolean>>({});
   const [user, setUser] = useState<UserProfile | null>(null);
   const [feedbackMap, setFeedbackMap] = useState<Record<string, number>>({});
+  const [attachedDocs, setAttachedDocs] = useState<{ id: string; filename: string; kind: string }[]>([]);
+  const [uploading, setUploading] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -136,11 +146,77 @@ export function ChatApp() {
   const selectConversation = async (id: string) => {
     setActiveConvId(id);
     setSidebarOpen(false);
-    const res = await fetch(`/api/conversations/${id}`);
+    const res = await apiFetch(`/api/conversations/${id}`);
     if (res.ok) {
       const data = await res.json();
       setMessages(data.messages || []);
     }
+    const docsRes = await apiFetch(`/api/documents?conversation_id=${encodeURIComponent(id)}`);
+    if (docsRes.ok) {
+      const d = await docsRes.json();
+      setAttachedDocs(
+        (d.documents || []).map((doc: { id: string; filename: string; mime_type: string }) => ({
+          id: doc.id,
+          filename: doc.filename,
+          kind: doc.mime_type,
+        }))
+      );
+    }
+  };
+
+  const handleUploadFile = async (file: File) => {
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      if (activeConvId) fd.append("conversation_id", activeConvId);
+      const res = await apiFetch("/api/uploads/file", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.detail || "File upload failed");
+        return;
+      }
+      setAttachedDocs((p) => [...p, { id: data.document_id, filename: data.filename, kind: data.kind }]);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleUploadPhoto = async (file: File) => {
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("lang", lang);
+      if (activeConvId) fd.append("conversation_id", activeConvId);
+      const res = await apiFetch("/api/uploads/photo", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.detail || "Photo diagnosis failed");
+        return;
+      }
+      const userMsg: ChatMessage = {
+        id: `u-photo-${Date.now()}`,
+        role: "user",
+        content: `📷 ${file.name || "Plant photo"}`,
+      };
+      const diagMsg: ChatMessage = {
+        id: `a-diag-${Date.now()}`,
+        role: "assistant",
+        content: data.diagnosis?.likely_disease
+          ? `**${data.diagnosis.likely_disease}** (${Math.round((data.diagnosis.confidence || 0) * 100)}%)`
+          : data.diagnosis?.disclaimer || "Photo analyzed.",
+        metadata: { diagnosis: data.diagnosis },
+      };
+      setMessages((prev) => [...prev, userMsg, diagMsg]);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const removeAttachedDoc = async (docId: string) => {
+    await apiFetch(`/api/documents/${docId}`, { method: "DELETE" });
+    setAttachedDocs((p) => p.filter((d) => d.id !== docId));
   };
 
   const startNewChat = () => {
@@ -682,9 +758,14 @@ export function ChatApp() {
                           {msg.content}
                         </div>
                       ) : (
-                        <MarkdownRenderer
-                          content={msg.content || (streaming && isLastAssistant ? "..." : "")}
-                        />
+                        <>
+                          <MarkdownRenderer
+                            content={msg.content || (streaming && isLastAssistant ? "..." : "")}
+                          />
+                          {msg.metadata?.diagnosis && (
+                            <DiagnosisCard diagnosis={msg.metadata.diagnosis} />
+                          )}
+                        </>
                       )}
 
                       {!isUser && ragSources.length > 0 && (
@@ -781,17 +862,107 @@ export function ChatApp() {
         {/* Composer */}
         <footer className="no-print border-t border-[var(--border)] bg-[var(--surface)] px-3 py-3 md:px-6">
           <div className="mx-auto max-w-3xl">
-            <div className="flex items-end gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-2 focus-within:border-[var(--accent)]">
+            {attachedDocs.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                {attachedDocs.map((d) => (
+                  <span
+                    key={d.id}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1 text-xs"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    <span className="max-w-[160px] truncate">{d.filename}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeAttachedDoc(d.id)}
+                      className="hover:text-red-500"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.docx,.txt,.csv,.xlsx"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleUploadFile(f);
+                e.target.value = "";
+              }}
+            />
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleUploadPhoto(f);
+                e.target.value = "";
+              }}
+            />
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleUploadPhoto(f);
+                e.target.value = "";
+              }}
+            />
+
+            <div className="flex items-end gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-2 focus-within:border-[var(--accent)]">
               <button
                 type="button"
-                title="Attachments (coming in next phase)"
-                className="rounded-lg p-2 text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
+                disabled={uploading}
+                onClick={() => fileInputRef.current?.click()}
+                title="Attach PDF, DOCX, TXT, CSV, XLSX (max 10 MB)"
+                className="rounded-lg p-2 text-[var(--text-muted)] hover:bg-[var(--surface-2)] disabled:opacity-40"
               >
                 <Paperclip className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => photoInputRef.current?.click()}
+                title="Upload plant photo for diagnosis"
+                className="rounded-lg p-2 text-[var(--text-muted)] hover:bg-[var(--surface-2)] disabled:opacity-40"
+              >
+                <ImagePlus className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => cameraInputRef.current?.click()}
+                title="Take photo with camera"
+                className="rounded-lg p-2 text-[var(--text-muted)] hover:bg-[var(--surface-2)] disabled:opacity-40"
+              >
+                <Camera className="h-4 w-4" />
               </button>
               <textarea
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
+                onPaste={(e) => {
+                  const items = e.clipboardData?.items;
+                  if (!items) return;
+                  for (const item of Array.from(items)) {
+                    if (item.type.startsWith("image/")) {
+                      const f = item.getAsFile();
+                      if (f) {
+                        e.preventDefault();
+                        handleUploadPhoto(f);
+                        break;
+                      }
+                    }
+                  }
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
@@ -800,7 +971,7 @@ export function ChatApp() {
                 }}
                 dir="auto"
                 rows={1}
-                placeholder={t(lang, "placeholder")}
+                placeholder={uploading ? "Uploading..." : t(lang, "placeholder")}
                 className="max-h-40 flex-1 resize-none bg-transparent py-1.5 text-sm outline-none"
               />
               {streaming ? (

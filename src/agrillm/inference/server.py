@@ -164,6 +164,7 @@ def create_app() -> FastAPI:
     from agrillm.webapi.auth import router as auth_router
     from agrillm.webapi.chat import router as chat_router
     from agrillm.webapi.feedback import router as feedback_router
+    from agrillm.webapi.uploads import router as uploads_router
 
     cors_raw = os.environ.get("AGRILLM_CORS_ORIGINS", "http://127.0.0.1:3000,http://localhost:3000")
     cors_origins = [o.strip() for o in cors_raw.split(",") if o.strip()]
@@ -178,6 +179,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(chat_router)
     app.include_router(feedback_router)
+    app.include_router(uploads_router)
 
     @app.get("/health")
     def health():
