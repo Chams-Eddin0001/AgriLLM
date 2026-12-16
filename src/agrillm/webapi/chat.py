@@ -392,6 +392,11 @@ def chat_sse(
         # 2. Token-budgeted multi-turn prompt
         n_ctx = int(os.environ.get("AGRILLM_CTX_SIZE", "3584"))
         sys_prompt = f"{SYSTEM.get(lang_eff, SYSTEM['en'])}\n\n{WEB_SYSTEM_SUFFIX.get(lang_eff, WEB_SYSTEM_SUFFIX['en'])}"
+        low_q = last_user_msg.lower()
+        if any(k in low_q for k in ("price", "market", "plant", "grow", "crop", "import", "export", "سعر", "سوق", "زراعة", "محصول", "prix", "marché", "culture", "planter")):
+            from agrillm.webapi.crop_suitability import build_crop_advice_guidance
+
+            sys_prompt += "\n\n" + build_crop_advice_guidance(lang_eff, mem_items)
         if (req.web_research or req.deep_research) and not web_sources:
             sys_prompt += "\nNote: Web search returned no verified sources. State this clearly and do NOT invent URLs or statistics."
         history_dicts = [{"role": m.role, "content": m.content} for m in req.messages]

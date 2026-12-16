@@ -36,6 +36,7 @@ def _is_forbidden_ip(ip_str: str) -> bool:
 def validate_safe_url(
     url: str,
     resolver: Optional[Callable[[str], list[str]]] = None,
+    allow_unresolved: bool = False,
 ) -> str:
     """Validate http/https URL and block localhost, private, and link-local IP ranges."""
     parsed = urlparse((url or "").strip())
@@ -66,6 +67,8 @@ def validate_safe_url(
             infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
             ips = list({info[4][0] for info in infos})
         except socket.gaierror as exc:
+            if allow_unresolved:
+                return parsed.geturl()
             raise SSRFBlockedError(f"DNS resolution failed for {host}: {exc}") from exc
 
     if not ips:

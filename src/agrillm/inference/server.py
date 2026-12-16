@@ -156,7 +156,25 @@ def create_app() -> FastAPI:
                 device=os.environ.get("AGRILLM_DEVICE", "cpu"),
             )
         fastapi_app.state.gen = state["gen"]
-        yield
+        market_task = None
+        if os.environ.get("AGRILLM_ENABLE_MARKET_JOB") == "1":
+            import asyncio
+            from agrillm.webapi.market import run_market_scan
+
+            async def _daily_market_loop():
+                while True:
+                    try:
+                        await asyncio.to_thread(run_market_scan, state["gen"])
+                    except Exception:
+                        pass
+                    await asyncio.sleep(86400)
+
+            market_task = asyncio.create_task(_daily_market_loop())
+        try:
+            yield
+        finally:
+            if market_task is not None:
+                market_task.cancel()
 
     app = FastAPI(title="AgriLLM", version="0.2.0", lifespan=lifespan)
 
@@ -165,6 +183,7 @@ def create_app() -> FastAPI:
     from agrillm.webapi.auth import router as auth_router
     from agrillm.webapi.chat import router as chat_router
     from agrillm.webapi.feedback import router as feedback_router
+    from agrillm.webapi.market import router as market_router
     from agrillm.webapi.memory import router as memory_router
     from agrillm.webapi.uploads import router as uploads_router
 
@@ -182,6 +201,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(chat_router)
     app.include_router(feedback_router)
+    app.include_router(market_router)
     app.include_router(memory_router)
     app.include_router(uploads_router)
 
