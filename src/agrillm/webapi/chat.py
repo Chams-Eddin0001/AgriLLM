@@ -344,6 +344,18 @@ def chat_sse(
             yield _sse_event("reasoning", step_docs)
         doc_snippets = [f"[{d['filename']}] {d['snippet']}" for d in doc_hits]
 
+        # 1c. User memory (transparent, never saved silently)
+        from agrillm.webapi.memory import extract_memory_proposals, format_memory_block, get_active_memory
+
+        mem_enabled, mem_items = get_active_memory(user_id)
+        memory_block = format_memory_block(mem_items) if (mem_enabled and mem_items) else ""
+        memory_used = bool(memory_block)
+        if memory_used:
+            step_mem = {"step": "memory", "detail": f"Applied saved farm profile ({len(mem_items)} fact(s))."}
+            reasoning_steps.append(step_mem)
+            yield _sse_event("reasoning", step_mem)
+        memory_proposals = extract_memory_proposals(last_user_msg, mem_items) if mem_enabled else []
+
         # 2. Token-budgeted multi-turn prompt
         n_ctx = int(os.environ.get("AGRILLM_CTX_SIZE", "3584"))
         sys_prompt = f"{SYSTEM.get(lang_eff, SYSTEM['en'])}\n\n{WEB_SYSTEM_SUFFIX.get(lang_eff, WEB_SYSTEM_SUFFIX['en'])}"
@@ -354,6 +366,7 @@ def chat_sse(
             rolling_summary=rolling_summary,
             rag_snippets=rag_snippets,
             doc_snippets=doc_snippets,
+            memory_block=memory_block,
             n_ctx=n_ctx,
             max_new_tokens=req.max_new_tokens,
         )
@@ -386,15 +399,22 @@ def chat_sse(
                 full_text_parts.append(err_msg)
 
         full_text = "".join(full_text_parts).strip()
+        if memory_proposals:
+            yield _sse_event("memory_proposals", {"proposals": memory_proposals})
         _save_assistant_message(
             assistant_msg_id,
             conv_id,
             user_id,
             full_text,
-            {"reasoning": reasoning_steps, "sources": {"rag": rag_sources, "web": [], "docs": doc_hits}},
+            {
+                "reasoning": reasoning_steps,
+                "sources": {"rag": rag_sources, "web": [], "docs": doc_hits},
+                "memory_used": memory_used,
+                "memory_proposals": memory_proposals,
+            },
             new_summary,
         )
-        yield _sse_event("done", {"message_id": assistant_msg_id, "title": conv_title, "stopped": False})
+        yield _sse_event("done", {"message_id": assistant_msg_id, "title": conv_title, "stopped": False, "memory_used": memory_used})
 
     return StreamingResponse(
         event_stream(),

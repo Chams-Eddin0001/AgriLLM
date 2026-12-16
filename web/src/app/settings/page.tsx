@@ -2,9 +2,16 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Download, LogOut, Trash2, UserCheck } from "lucide-react";
+import { ArrowLeft, Brain, Download, LogOut, Plus, Trash2, UserCheck } from "lucide-react";
 import { apiFetch, setCsrfToken } from "@/lib/api";
 import type { UILang, UserProfile } from "@/lib/types";
+
+interface MemoryItem {
+  id: string;
+  category: string;
+  key: string;
+  value: string;
+}
 
 export default function SettingsPage() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -14,6 +21,19 @@ export default function SettingsPage() {
   const [displayName, setDisplayName] = useState("");
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [memoryEnabled, setMemoryEnabled] = useState(true);
+  const [memoryItems, setMemoryItems] = useState<MemoryItem[]>([]);
+  const [newCat, setNewCat] = useState("governorate");
+  const [newVal, setNewVal] = useState("");
+
+  const loadMemory = async () => {
+    const res = await apiFetch("/api/memory");
+    if (res.ok) {
+      const data = await res.json();
+      setMemoryEnabled(Boolean(data.memory_enabled));
+      setMemoryItems(data.items || []);
+    }
+  };
 
   const loadMe = async () => {
     const res = await apiFetch("/api/auth/me");
@@ -22,6 +42,7 @@ export default function SettingsPage() {
       setUser(data.user);
       if (data.csrf_token) setCsrfToken(data.csrf_token);
     }
+    await loadMemory();
   };
 
   useEffect(() => {
@@ -86,6 +107,49 @@ export default function SettingsPage() {
       await loadMe();
       setStatus("Account and all user data deleted.");
     }
+  };
+
+  const toggleMemoryGlobal = async () => {
+    const next = !memoryEnabled;
+    const res = await apiFetch("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ memory_enabled: next }),
+    });
+    if (res.ok) {
+      setMemoryEnabled(next);
+      setStatus(next ? "Memory enabled." : "Memory disabled.");
+    }
+  };
+
+  const addMemoryItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    if (!newVal.trim()) return;
+    const res = await apiFetch("/api/memory", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ category: newCat, key: newCat, value: newVal.trim() }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setError(data.detail || "Could not save memory item");
+      return;
+    }
+    setNewVal("");
+    await loadMemory();
+  };
+
+  const deleteMemoryItem = async (id: string) => {
+    await apiFetch(`/api/memory/${id}`, { method: "DELETE" });
+    await loadMemory();
+  };
+
+  const forgetEverything = async () => {
+    if (!confirm("Forget all saved memory items?")) return;
+    await apiFetch("/api/memory", { method: "DELETE" });
+    await loadMemory();
+    setStatus("All memory items cleared.");
   };
 
   return (
@@ -251,6 +315,95 @@ export default function SettingsPage() {
               </button>
             ))}
           </div>
+        </section>
+
+        {/* Memory */}
+        <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Brain className="h-4 w-4 text-[var(--accent)]" />
+              <h2 className="text-sm font-semibold">Farm Memory</h2>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleMemoryGlobal}
+                className={`rounded-lg px-3 py-1 text-xs font-medium ${
+                  memoryEnabled ? "bg-[var(--accent)] text-white" : "bg-[var(--surface-2)]"
+                }`}
+              >
+                {memoryEnabled ? "Memory: ON" : "Memory: OFF"}
+              </button>
+              <button
+                type="button"
+                onClick={forgetEverything}
+                className="rounded-lg border border-red-500/40 px-2.5 py-1 text-xs text-red-600 hover:bg-red-500/10"
+              >
+                Forget everything
+              </button>
+            </div>
+          </div>
+
+          <p className="text-xs text-[var(--text-muted)]">
+            Nothing is saved silently. Sensitive data (passwords, IDs, phone numbers, precise GPS) is blocked.
+          </p>
+
+          <form onSubmit={addMemoryItem} className="flex flex-wrap gap-2">
+            <select
+              value={newCat}
+              onChange={(e) => setNewCat(e.target.value)}
+              className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-xs"
+            >
+              <option value="governorate">Governorate</option>
+              <option value="crops">Crops</option>
+              <option value="farm_area">Farm area</option>
+              <option value="irrigation">Irrigation</option>
+              <option value="soil">Soil</option>
+              <option value="language">Language</option>
+              <option value="notes">Notes</option>
+            </select>
+            <input
+              type="text"
+              value={newVal}
+              onChange={(e) => setNewVal(e.target.value)}
+              placeholder="e.g. Kairouan, olive & tomato, drip"
+              className="flex-1 min-w-[180px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-xs outline-none"
+            />
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Save</span>
+            </button>
+          </form>
+
+          {memoryItems.length === 0 ? (
+            <div className="text-xs text-[var(--text-muted)]">No saved memory items yet.</div>
+          ) : (
+            <div className="space-y-2">
+              {memoryItems.map((it) => (
+                <div
+                  key={it.id}
+                  className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs"
+                >
+                  <div>
+                    <span className="font-semibold uppercase text-[10px] text-[var(--accent)] me-2">
+                      {it.category}
+                    </span>
+                    <span>{it.value}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => deleteMemoryItem(it.id)}
+                    className="text-[var(--text-muted)] hover:text-red-500"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       </div>
     </div>

@@ -38,7 +38,7 @@ import { DiagnosisCard } from "./DiagnosisCard";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { apiFetch, setCsrfToken } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import type { ChatMessage, Conversation, ReasoningStep, UILang, UserProfile } from "@/lib/types";
+import type { ChatMessage, Conversation, MemoryProposal, ReasoningStep, UILang, UserProfile } from "@/lib/types";
 
 const EXAMPLE_PROMPTS: Record<UILang, string[]> = {
   ar: [
@@ -358,6 +358,35 @@ export function ChatApp() {
     loadConversations(searchQuery);
   };
 
+  const saveMemoryProposal = async (msgId: string, proposal: MemoryProposal) => {
+    const res = await apiFetch("/api/memory", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(proposal),
+    });
+    if (res.ok) {
+      dismissMemoryProposal(msgId, proposal);
+    }
+  };
+
+  const dismissMemoryProposal = (msgId: string, proposal: MemoryProposal) => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === msgId
+          ? {
+              ...m,
+              metadata: {
+                ...m.metadata,
+                memory_proposals: (m.metadata?.memory_proposals || []).filter(
+                  (p) => !(p.category === proposal.category && p.key === proposal.key && p.value === proposal.value)
+                ),
+              },
+            }
+          : m
+      )
+    );
+  };
+
   const sendFeedback = async (msgId: string, rating: 1 | -1) => {
     if (!activeConvId) return;
     setFeedbackMap((p) => ({ ...p, [msgId]: rating }));
@@ -486,10 +515,24 @@ export function ChatApp() {
                   : m
               )
             );
+          } else if (ev === "memory_proposals") {
+            const proposals = (payload.proposals as MemoryProposal[]) || [];
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAssistantId
+                  ? { ...m, metadata: { ...m.metadata, memory_proposals: proposals } }
+                  : m
+              )
+            );
           } else if (ev === "done") {
             const finalId = (payload.message_id as string) || tempAssistantId;
+            const memUsed = Boolean(payload.memory_used);
             setMessages((prev) =>
-              prev.map((m) => (m.id === tempAssistantId ? { ...m, id: finalId } : m))
+              prev.map((m) =>
+                m.id === tempAssistantId
+                  ? { ...m, id: finalId, metadata: { ...m.metadata, memory_used: memUsed } }
+                  : m
+              )
             );
           }
         }
@@ -797,6 +840,12 @@ export function ChatApp() {
                           : "border border-[var(--border)] bg-[var(--surface)]"
                       }`}
                     >
+                      {!isUser && msg.metadata?.memory_used && (
+                        <div className="mb-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                          <span>Memory influenced this answer</span>
+                        </div>
+                      )}
+
                       {!isUser && reasoning.length > 0 && (
                         <div className="mb-2 border-b border-[var(--border)] pb-2">
                           <button
@@ -869,6 +918,39 @@ export function ChatApp() {
                             <DiagnosisCard diagnosis={msg.metadata.diagnosis} />
                           )}
                         </>
+                      )}
+
+                      {!isUser && (msg.metadata?.memory_proposals?.length || 0) > 0 && (
+                        <div className="mt-2.5 border-t border-[var(--border)] pt-2 space-y-1.5">
+                          <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                            Remember this?
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {msg.metadata?.memory_proposals?.map((mp, mpi) => (
+                              <div
+                                key={mpi}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px]"
+                              >
+                                <span className="font-medium">{mp.category}:</span>
+                                <span>{mp.value}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => saveMemoryProposal(msg.id, mp)}
+                                  className="rounded bg-[var(--accent)] px-1.5 py-0.5 text-[10px] text-white"
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => dismissMemoryProposal(msg.id, mp)}
+                                  className="text-[var(--text-muted)] hover:text-red-500"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
                       )}
 
                       {!isUser && ragSources.length > 0 && (
