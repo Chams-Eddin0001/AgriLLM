@@ -356,9 +356,44 @@ def chat_sse(
             yield _sse_event("reasoning", step_mem)
         memory_proposals = extract_memory_proposals(last_user_msg, mem_items) if mem_enabled else []
 
+        # 1d. Optional Web Research (budgeted, SSRF-safe, cited)
+        web_sources: list[dict[str, Any]] = []
+        web_snippets: list[str] = []
+        if req.web_research or req.deep_research:
+            from agrillm.webapi.research import run_web_research, verify_claims_against_sources
+
+            step_search = {
+                "step": "search",
+                "detail": "Deep research: searching web sources..." if req.deep_research else "Searching web sources...",
+            }
+            reasoning_steps.append(step_search)
+            yield _sse_event("reasoning", step_search)
+
+            web_sources = run_web_research(last_user_msg, lang=lang_eff, deep=req.deep_research)
+            if web_sources:
+                step_read = {
+                    "step": "read",
+                    "detail": f"Read {len(web_sources)} source(s): {', '.join(s['domain'] for s in web_sources)}",
+                }
+                reasoning_steps.append(step_read)
+                yield _sse_event("reasoning", step_read)
+                web_snippets = [
+                    f"{s['title']} ({s['domain']}, {s.get('published_at') or 'date unknown'}): {s['snippet']}"
+                    for s in web_sources
+                ]
+            else:
+                step_none = {
+                    "step": "search",
+                    "detail": "No web sources found; answering without inventing external sources.",
+                }
+                reasoning_steps.append(step_none)
+                yield _sse_event("reasoning", step_none)
+
         # 2. Token-budgeted multi-turn prompt
         n_ctx = int(os.environ.get("AGRILLM_CTX_SIZE", "3584"))
         sys_prompt = f"{SYSTEM.get(lang_eff, SYSTEM['en'])}\n\n{WEB_SYSTEM_SUFFIX.get(lang_eff, WEB_SYSTEM_SUFFIX['en'])}"
+        if (req.web_research or req.deep_research) and not web_sources:
+            sys_prompt += "\nNote: Web search returned no verified sources. State this clearly and do NOT invent URLs or statistics."
         history_dicts = [{"role": m.role, "content": m.content} for m in req.messages]
         budgeted_msgs, new_summary, est_tokens = build_budgeted_messages(
             system_prompt=sys_prompt,
@@ -366,6 +401,7 @@ def chat_sse(
             rolling_summary=rolling_summary,
             rag_snippets=rag_snippets,
             doc_snippets=doc_snippets,
+            web_snippets=web_snippets,
             memory_block=memory_block,
             n_ctx=n_ctx,
             max_new_tokens=req.max_new_tokens,
@@ -378,8 +414,8 @@ def chat_sse(
         reasoning_steps.append(step_gen)
         yield _sse_event("reasoning", step_gen)
 
-        if rag_sources or doc_hits:
-            yield _sse_event("sources", {"rag": rag_sources, "web": [], "docs": doc_hits})
+        if rag_sources or doc_hits or web_sources:
+            yield _sse_event("sources", {"rag": rag_sources, "web": web_sources, "docs": doc_hits})
 
         # 3. Stream tokens
         full_text_parts: list[str] = []
@@ -399,6 +435,23 @@ def chat_sse(
                 full_text_parts.append(err_msg)
 
         full_text = "".join(full_text_parts).strip()
+        unverified_claims: list[str] = []
+        if web_sources:
+            from agrillm.webapi.research import verify_claims_against_sources
+
+            unverified_claims = verify_claims_against_sources(full_text, web_sources)
+            step_ver = {
+                "step": "verify",
+                "detail": (
+                    f"Flagged {len(unverified_claims)} unverified numeric claim(s)."
+                    if unverified_claims
+                    else "All numeric claims matched cited sources."
+                ),
+            }
+            reasoning_steps.append(step_ver)
+            yield _sse_event("reasoning", step_ver)
+            yield _sse_event("verification", {"unverified_claims": unverified_claims})
+
         if memory_proposals:
             yield _sse_event("memory_proposals", {"proposals": memory_proposals})
         _save_assistant_message(
@@ -408,7 +461,8 @@ def chat_sse(
             full_text,
             {
                 "reasoning": reasoning_steps,
-                "sources": {"rag": rag_sources, "web": [], "docs": doc_hits},
+                "sources": {"rag": rag_sources, "web": web_sources, "docs": doc_hits},
+                "unverified_claims": unverified_claims,
                 "memory_used": memory_used,
                 "memory_proposals": memory_proposals,
             },

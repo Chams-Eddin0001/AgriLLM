@@ -9,7 +9,9 @@ import {
   Copy,
   Download,
   Edit3,
+  ExternalLink,
   FileText,
+  Globe,
   ImagePlus,
   Menu,
   Mic,
@@ -82,6 +84,8 @@ export function ChatApp() {
   const [recording, setRecording] = useState(false);
   const [useBrowserSpeech, setUseBrowserSpeech] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [webResearch, setWebResearch] = useState(false);
+  const [deepResearch, setDeepResearch] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
@@ -424,6 +428,8 @@ export function ChatApp() {
           conversation_id: targetConvId,
           messages: historyToSend.map((m) => ({ role: m.role, content: m.content })),
           lang,
+          web_research: webResearch,
+          deep_research: deepResearch,
         }),
       });
 
@@ -512,6 +518,15 @@ export function ChatApp() {
               prev.map((m) =>
                 m.id === tempAssistantId
                   ? { ...m, content: m.content || detail }
+                  : m
+              )
+            );
+          } else if (ev === "verification") {
+            const claims = (payload.unverified_claims as string[]) || [];
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAssistantId
+                  ? { ...m, metadata: { ...m.metadata, unverified_claims: claims } }
                   : m
               )
             );
@@ -826,6 +841,8 @@ export function ChatApp() {
                 const isUser = msg.role === "user";
                 const reasoning = msg.metadata?.reasoning || [];
                 const ragSources = msg.metadata?.sources?.rag || [];
+                const webSources = msg.metadata?.sources?.web || [];
+                const unverifiedClaims = msg.metadata?.unverified_claims || [];
                 const isLastAssistant = !isUser && idx === messages.length - 1;
 
                 return (
@@ -953,6 +970,43 @@ export function ChatApp() {
                         </div>
                       )}
 
+                      {!isUser && unverifiedClaims.length > 0 && (
+                        <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-300">
+                          Unverified numbers (not found in cited snippets):{" "}
+                          <span className="font-mono">{unverifiedClaims.join(", ")}</span>
+                        </div>
+                      )}
+
+                      {!isUser && webSources.length > 0 && (
+                        <div className="mt-2.5 border-t border-[var(--border)] pt-2 space-y-1.5">
+                          <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                            {t(lang, "sources")}
+                          </div>
+                          <div className="grid gap-1.5 sm:grid-cols-2">
+                            {webSources.map((ws, wsi) => (
+                              <a
+                                key={wsi}
+                                href={ws.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex flex-col justify-between rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2 text-[11px] hover:border-[var(--accent)]"
+                              >
+                                <div className="flex items-start justify-between gap-1 font-medium">
+                                  <span className="line-clamp-1">
+                                    [{wsi + 1}] {ws.title}
+                                  </span>
+                                  <ExternalLink className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
+                                </div>
+                                <div className="mt-1 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
+                                  <span>{ws.domain}</span>
+                                  <span>{ws.published_at || ws.fetched_at.slice(0, 10)}</span>
+                                </div>
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       {!isUser && ragSources.length > 0 && (
                         <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-[var(--border)] pt-2">
                           {ragSources.map((s, si) => (
@@ -1061,6 +1115,48 @@ export function ChatApp() {
         {/* Composer */}
         <footer className="no-print border-t border-[var(--border)] bg-[var(--surface)] px-3 py-3 md:px-6">
           <div className="mx-auto max-w-3xl">
+            {streaming && (
+              <div className="mb-2 flex items-center gap-2 text-xs text-[var(--accent)]">
+                <span className="h-2 w-2 rounded-full bg-[var(--accent)] animate-ping" />
+                <span>
+                  {messages[messages.length - 1]?.metadata?.reasoning?.slice(-1)[0]?.detail ||
+                    "Working..."}
+                </span>
+              </div>
+            )}
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setWebResearch((w) => !w);
+                  if (webResearch) setDeepResearch(false);
+                }}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 ${
+                  webResearch
+                    ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                    : "border-[var(--border)] text-[var(--text-muted)]"
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5" />
+                <span>{t(lang, "webResearch")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !deepResearch;
+                  setDeepResearch(next);
+                  if (next) setWebResearch(true);
+                }}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 ${
+                  deepResearch
+                    ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                    : "border-[var(--border)] text-[var(--text-muted)]"
+                }`}
+              >
+                <Search className="h-3.5 w-3.5" />
+                <span>{t(lang, "deepResearch")}</span>
+              </button>
+            </div>
             {attachedDocs.length > 0 && (
               <div className="mb-2 flex flex-wrap gap-1.5">
                 {attachedDocs.map((d) => (
