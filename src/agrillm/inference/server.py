@@ -160,9 +160,24 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="AgriLLM", version="0.2.0", lifespan=lifespan)
 
+    from fastapi.middleware.cors import CORSMiddleware
+    from agrillm.webapi.auth import router as auth_router
     from agrillm.webapi.chat import router as chat_router
+    from agrillm.webapi.feedback import router as feedback_router
 
+    cors_raw = os.environ.get("AGRILLM_CORS_ORIGINS", "http://127.0.0.1:3000,http://localhost:3000")
+    cors_origins = [o.strip() for o in cors_raw.split(",") if o.strip()]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "x-csrf-token", "x-api-key"],
+    )
+
+    app.include_router(auth_router)
     app.include_router(chat_router)
+    app.include_router(feedback_router)
 
     @app.get("/health")
     def health():

@@ -6,26 +6,31 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
   Edit3,
   Menu,
   Moon,
   Paperclip,
   Pin,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   Send,
   Settings,
   Square,
   Sun,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   TrendingUp,
   X,
 } from "lucide-react";
 import Link from "next/link";
 import { MarkdownRenderer } from "./MarkdownRenderer";
+import { apiFetch, setCsrfToken } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import type { ChatMessage, Conversation, ReasoningStep, UILang } from "@/lib/types";
+import type { ChatMessage, Conversation, ReasoningStep, UILang, UserProfile } from "@/lib/types";
 
 const EXAMPLE_PROMPTS: Record<UILang, string[]> = {
   ar: [
@@ -62,6 +67,8 @@ export function ChatApp() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
   const [openReasoning, setOpenReasoning] = useState<Record<string, boolean>>({});
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [feedbackMap, setFeedbackMap] = useState<Record<string, number>>({});
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -94,11 +101,11 @@ export function ChatApp() {
     localStorage.setItem("agrillm_theme", dark ? "dark" : "light");
   }, [dark]);
 
-  const loadConversations = async (q = searchQuery) => {
+  const loadConversations = async (q: string) => {
     const url = q.trim()
       ? `/api/conversations?q=${encodeURIComponent(q.trim())}`
       : "/api/conversations";
-    const res = await fetch(url);
+    const res = await apiFetch(url);
     if (res.ok) {
       const data = await res.json();
       setConversations(data.conversations || []);
@@ -106,11 +113,19 @@ export function ChatApp() {
   };
 
   useEffect(() => {
-    loadConversations("");
+    apiFetch("/api/auth/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.user) setUser(d.user);
+        if (d?.csrf_token) setCsrfToken(d.csrf_token);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => loadConversations(searchQuery), 200);
+    const timer = setTimeout(() => {
+      loadConversations(searchQuery);
+    }, 150);
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
@@ -136,32 +151,42 @@ export function ChatApp() {
   };
 
   const togglePin = async (conv: Conversation) => {
-    await fetch(`/api/conversations/${conv.id}`, {
+    await apiFetch(`/api/conversations/${conv.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pinned: !conv.pinned }),
     });
-    loadConversations();
+    loadConversations(searchQuery);
   };
 
   const submitRename = async (id: string) => {
     if (!renameText.trim()) return;
-    await fetch(`/api/conversations/${id}`, {
+    await apiFetch(`/api/conversations/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title: renameText.trim() }),
     });
     setRenamingId(null);
-    loadConversations();
+    loadConversations(searchQuery);
   };
 
   const removeConversation = async (id: string) => {
-    await fetch(`/api/conversations/${id}`, { method: "DELETE" });
+    await apiFetch(`/api/conversations/${id}`, { method: "DELETE" });
     if (activeConvId === id) {
       setActiveConvId(null);
       setMessages([]);
     }
-    loadConversations();
+    loadConversations(searchQuery);
+  };
+
+  const sendFeedback = async (msgId: string, rating: 1 | -1) => {
+    if (!activeConvId) return;
+    setFeedbackMap((p) => ({ ...p, [msgId]: rating }));
+    await apiFetch("/api/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ conversation_id: activeConvId, message_id: msgId, rating }),
+    });
   };
 
   const sendMessages = async (historyToSend: ChatMessage[], convIdOverride?: string | null) => {
@@ -183,7 +208,7 @@ export function ChatApp() {
     abortRef.current = controller;
 
     try {
-      const res = await fetch("/api/chat", {
+      const res = await apiFetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -302,7 +327,7 @@ export function ChatApp() {
     } finally {
       setStreaming(false);
       abortRef.current = null;
-      loadConversations();
+      loadConversations(searchQuery);
     }
   };
 
@@ -470,10 +495,17 @@ export function ChatApp() {
           </Link>
           <Link
             href="/settings"
-            className="flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--surface-2)]"
+            className="flex items-center justify-between rounded-lg px-2.5 py-2 hover:bg-[var(--surface-2)]"
           >
-            <Settings className="h-4 w-4 text-[var(--text-muted)]" />
-            <span>{t(lang, "settings")}</span>
+            <span className="flex items-center gap-2">
+              <Settings className="h-4 w-4 text-[var(--text-muted)]" />
+              <span>{t(lang, "settings")}</span>
+            </span>
+            {user && (
+              <span className="text-[10px] text-[var(--text-muted)] truncate max-w-[90px]">
+                {user.is_guest ? "Guest" : user.display_name}
+              </span>
+            )}
           </Link>
         </div>
       </aside>
@@ -497,6 +529,25 @@ export function ChatApp() {
           </div>
 
           <div className="flex items-center gap-1.5">
+            {activeConvId && (
+              <>
+                <a
+                  href={`/api/conversations/${activeConvId}/export?format=md`}
+                  title={t(lang, "exportMd")}
+                  className="rounded-lg border border-[var(--border)] p-1.5 hover:bg-[var(--surface-2)]"
+                >
+                  <Download className="h-4 w-4" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  title={t(lang, "exportPdf")}
+                  className="rounded-lg border border-[var(--border)] p-1.5 hover:bg-[var(--surface-2)]"
+                >
+                  <Printer className="h-4 w-4" />
+                </button>
+              </>
+            )}
             <div className="flex rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5 text-xs">
               {(["ar", "fr", "en"] as UILang[]).map((l) => (
                 <button
@@ -681,6 +732,31 @@ export function ChatApp() {
                           <Edit3 className="h-3.5 w-3.5" />
                           <span>{t(lang, "edit")}</span>
                         </button>
+                      )}
+
+                      {!isUser && !streaming && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => sendFeedback(msg.id, 1)}
+                            className={`p-0.5 hover:text-[var(--accent)] ${
+                              feedbackMap[msg.id] === 1 ? "text-[var(--accent)]" : ""
+                            }`}
+                            aria-label="Thumbs up"
+                          >
+                            <ThumbsUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => sendFeedback(msg.id, -1)}
+                            className={`p-0.5 hover:text-red-500 ${
+                              feedbackMap[msg.id] === -1 ? "text-red-500" : ""
+                            }`}
+                            aria-label="Thumbs down"
+                          >
+                            <ThumbsDown className="h-3.5 w-3.5" />
+                          </button>
+                        </>
                       )}
 
                       {isLastAssistant && !streaming && (

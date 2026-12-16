@@ -98,9 +98,14 @@ def _ensure_local_default_user(conn) -> str:
 
 def get_current_user_id_optional(request: Request) -> str:
     """Resolve authenticated user_id from session cookie, or fallback in local dev."""
-    user_id = getattr(request.state, "user_id", None)
-    if user_id:
-        return user_id
+    from agrillm.webapi.auth import resolve_session
+    from agrillm.webapi.security import verify_csrf
+
+    sess = resolve_session(request)
+    if sess:
+        if request.method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
+            verify_csrf(sess["csrf_token"], request.headers.get("x-csrf-token"))
+        return sess["user_id"]
     with get_conn() as conn:
         return _ensure_local_default_user(conn)
 
