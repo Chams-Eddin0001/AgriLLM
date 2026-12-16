@@ -200,9 +200,9 @@ def extract_market_event_from_source(source: dict[str, Any], gen: Any = None) ->
         ev_type, direction = "price_cap", "downward_price_pressure"
     elif any(k in low for k in ("subsidy", "subvention", "دعم", "منحة")):
         ev_type, direction = "subsidy", "mixed"
-    elif any(k in low for k in ("drought", "frost", "flood", "جفاف", "فيضانات", "برد")):
+    elif any(k in low for k in ("drought", "frost", "flood", "sécheresse", "gel", "inondation", "grêle", "جفاف", "فيضانات", "برد")):
         ev_type, direction = "weather_damage", "upward_price_pressure"
-    elif any(k in low for k in ("outbreak", "blight", "pest", "وباء", "آفة", "مرض")):
+    elif any(k in low for k in ("outbreak", "blight", "pest", "mildiou", "maladie", "ravageur", "attaque", "وباء", "آفة", "مرض")):
         ev_type, direction = "disease_outbreak", "supply_shock"
     elif any(k in low for k in ("quota", "حصة")):
         ev_type, direction = "quota", "mixed"
