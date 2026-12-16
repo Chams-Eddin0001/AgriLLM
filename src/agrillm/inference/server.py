@@ -161,6 +161,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="AgriLLM", version="0.2.0", lifespan=lifespan)
 
     from fastapi.middleware.cors import CORSMiddleware
+    from agrillm.webapi.audio import router as audio_router
     from agrillm.webapi.auth import router as auth_router
     from agrillm.webapi.chat import router as chat_router
     from agrillm.webapi.feedback import router as feedback_router
@@ -176,6 +177,7 @@ def create_app() -> FastAPI:
         allow_headers=["Content-Type", "x-csrf-token", "x-api-key"],
     )
 
+    app.include_router(audio_router)
     app.include_router(auth_router)
     app.include_router(chat_router)
     app.include_router(feedback_router)

@@ -12,6 +12,8 @@ import {
   FileText,
   ImagePlus,
   Menu,
+  Mic,
+  MicOff,
   Moon,
   Paperclip,
   Pin,
@@ -27,6 +29,8 @@ import {
   ThumbsUp,
   Trash2,
   TrendingUp,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -75,10 +79,15 @@ export function ChatApp() {
   const [feedbackMap, setFeedbackMap] = useState<Record<string, number>>({});
   const [attachedDocs, setAttachedDocs] = useState<{ id: string; filename: string; kind: string }[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [useBrowserSpeech, setUseBrowserSpeech] = useState(false);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -217,6 +226,100 @@ export function ChatApp() {
   const removeAttachedDoc = async (docId: string) => {
     await apiFetch(`/api/documents/${docId}`, { method: "DELETE" });
     setAttachedDocs((p) => p.filter((d) => d.id !== docId));
+  };
+
+  const toggleReadAloud = (msgId: string, text: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    if (speakingId === msgId) {
+      window.speechSynthesis.cancel();
+      setSpeakingId(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = lang === "ar" ? "ar-TN" : lang === "fr" ? "fr-FR" : "en-US";
+    utter.onend = () => setSpeakingId(null);
+    utter.onerror = () => setSpeakingId(null);
+    setSpeakingId(msgId);
+    window.speechSynthesis.speak(utter);
+  };
+
+  const toggleMic = async () => {
+    if (recording) {
+      mediaRecorderRef.current?.stop();
+      setRecording(false);
+      return;
+    }
+    if (useBrowserSpeech) {
+      const win = window as unknown as {
+        SpeechRecognition?: new () => {
+          lang: string;
+          interimResults: boolean;
+          onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+          onerror: () => void;
+          onend: () => void;
+          start: () => void;
+        };
+        webkitSpeechRecognition?: new () => {
+          lang: string;
+          interimResults: boolean;
+          onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+          onerror: () => void;
+          onend: () => void;
+          start: () => void;
+        };
+      };
+      const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        alert("Browser Web Speech API is not supported in this browser.");
+        return;
+      }
+      const rec = new SpeechRec();
+      rec.lang = lang === "ar" ? "ar-TN" : lang === "fr" ? "fr-FR" : "en-US";
+      rec.interimResults = false;
+      setRecording(true);
+      rec.onresult = (ev) => {
+        const transcript = ev.results?.[0]?.[0]?.transcript || "";
+        if (transcript) setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      };
+      rec.onerror = () => setRecording(false);
+      rec.onend = () => setRecording(false);
+      rec.start();
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      mr.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+      mr.onstop = async () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+        const fd = new FormData();
+        fd.append("file", blob, "voice.webm");
+        fd.append("lang", lang);
+        setUploading(true);
+        try {
+          const res = await apiFetch("/api/audio/transcribe", { method: "POST", body: fd });
+          const data = await res.json();
+          if (res.ok && data.text) {
+            setInput((prev) => (prev ? `${prev} ${data.text}` : data.text));
+          } else {
+            alert(data.detail || "Transcription unavailable.");
+          }
+        } finally {
+          setUploading(false);
+        }
+      };
+      mediaRecorderRef.current = mr;
+      mr.start();
+      setRecording(true);
+    } catch {
+      alert("Microphone permission denied or unavailable.");
+    }
   };
 
   const startNewChat = () => {
@@ -819,6 +922,20 @@ export function ChatApp() {
                         <>
                           <button
                             type="button"
+                            onClick={() => toggleReadAloud(msg.id, msg.content)}
+                            title={t(lang, "readAloud")}
+                            className={`p-0.5 hover:text-[var(--accent)] ${
+                              speakingId === msg.id ? "text-[var(--accent)]" : ""
+                            }`}
+                          >
+                            {speakingId === msg.id ? (
+                              <VolumeX className="h-3.5 w-3.5" />
+                            ) : (
+                              <Volume2 className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => sendFeedback(msg.id, 1)}
                             className={`p-0.5 hover:text-[var(--accent)] ${
                               feedbackMap[msg.id] === 1 ? "text-[var(--accent)]" : ""
@@ -946,6 +1063,21 @@ export function ChatApp() {
               >
                 <Camera className="h-4 w-4" />
               </button>
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={toggleMic}
+                title={
+                  useBrowserSpeech
+                    ? "Browser Web Speech API (may send audio to browser vendor)"
+                    : "Local speech-to-text (Tunisian Derja accuracy is limited)"
+                }
+                className={`rounded-lg p-2 hover:bg-[var(--surface-2)] disabled:opacity-40 ${
+                  recording ? "text-red-500 animate-pulse" : "text-[var(--text-muted)]"
+                }`}
+              >
+                {recording ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              </button>
               <textarea
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
@@ -995,9 +1127,18 @@ export function ChatApp() {
                 </button>
               )}
             </div>
-            <p className="mt-1.5 text-center text-[11px] text-[var(--text-muted)]">
-              {t(lang, "disclaimer")}
-            </p>
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+              <span>{t(lang, "disclaimer")}</span>
+              <label className="inline-flex items-center gap-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={useBrowserSpeech}
+                  onChange={(e) => setUseBrowserSpeech(e.target.checked)}
+                  className="accent-[var(--accent)]"
+                />
+                <span>Browser speech (sends audio to browser vendor)</span>
+              </label>
+            </div>
           </div>
         </footer>
       </main>
