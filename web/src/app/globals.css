@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f7f8f7;
+  --surface: #ffffff;
+  --surface-2: #eef2ee;
+  --border: #dce4dc;
+  --text: #111813;
+  --text-muted: #526358;
+  --accent: #15803d;
+  --accent-hover: #166534;
+}
+
+html.dark {
+  --bg: #0b110d;
+  --surface: #121a15;
+  --surface-2: #19241d;
+  --border: #243329;
+  --text: #eef4ef;
+  --text-muted: #93a799;
+  --accent: #22c55e;
+  --accent-hover: #16a34a;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+}
+
+.prose-agri p {
+  margin-bottom: 0.65rem;
+  line-height: 1.65;
+}
+.prose-agri p:last-child {
+  margin-bottom: 0;
+}
+.prose-agri ul,
+.prose-agri ol {
+  margin: 0.5rem 0 0.75rem 1.25rem;
+  padding-inline-start: 1.25rem;
+}
+.prose-agri ul {
+  list-style-type: disc;
+}
+.prose-agri ol {
+  list-style-type: decimal;
+}
+.prose-agri table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.75rem 0;
+  font-size: 0.875rem;
+}
+.prose-agri th,
+.prose-agri td {
+  border: 1px solid var(--border);
+  padding: 0.4rem 0.6rem;
+}
+.prose-agri th {
+  background: var(--surface-2);
+  font-weight: 600;
+}
+
+@media print {
+  aside,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

@@ -136,7 +136,10 @@ def create_app() -> FastAPI:
     state: dict[str, Any] = {"gen": None}
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI):
+    async def lifespan(fastapi_app: FastAPI):
+        from agrillm.webapi.db import init_db
+
+        init_db()
         ckpt = os.environ.get("AGRILLM_CHECKPOINT")
         if BACKEND == "llm":
             from agrillm.inference.llm_backend import LLMGenerator
@@ -152,9 +155,14 @@ def create_app() -> FastAPI:
                 tokenizer_dir=os.environ.get("AGRILLM_TOKENIZER_DIR", "data/tokenizer"),
                 device=os.environ.get("AGRILLM_DEVICE", "cpu"),
             )
+        fastapi_app.state.gen = state["gen"]
         yield
 
-    app = FastAPI(title="AgriLLM", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="AgriLLM", version="0.2.0", lifespan=lifespan)
+
+    from agrillm.webapi.chat import router as chat_router
+
+    app.include_router(chat_router)
 
     @app.get("/health")
     def health():

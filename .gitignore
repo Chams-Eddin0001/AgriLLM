@@ -45,4 +45,15 @@ Thumbs.db
 # Secrets
 *.env
 .env
+.env*
+!.env.example
 *.zip
+
+# Web app & user data
+web/node_modules/
+web/.next/
+web/out/
+data/user/
+*.sqlite*
+*.db
+models/

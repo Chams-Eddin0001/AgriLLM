@@ -1,0 +1,16 @@
+{
+  "name": "AgriLLM — Agricultural Assistant",
+  "short_name": "AgriLLM",
+  "description": "Multilingual Tunisian Agricultural AI Assistant (Arabic, French, English)",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1410",
+  "theme_color": "#15803d",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

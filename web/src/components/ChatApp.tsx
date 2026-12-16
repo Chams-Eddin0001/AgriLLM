@@ -1,0 +1,826 @@
+"use client";
+
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Edit3,
+  Menu,
+  Moon,
+  Paperclip,
+  Pin,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Settings,
+  Square,
+  Sun,
+  Trash2,
+  TrendingUp,
+  X,
+} from "lucide-react";
+import Link from "next/link";
+import { MarkdownRenderer } from "./MarkdownRenderer";
+import { t } from "@/lib/i18n";
+import type { ChatMessage, Conversation, ReasoningStep, UILang } from "@/lib/types";
+
+const EXAMPLE_PROMPTS: Record<UILang, string[]> = {
+  ar: [
+    "ما هي أعراض مرض عين الطاووس في الزيتون وكيف أتعامل معه؟",
+    "متى وكيف أسقي الطماطم في الصيف بولاية القيروان؟",
+    "ما هي أسباب اصفرار أوراق القوارص؟",
+  ],
+  fr: [
+    "Quels sont les symptômes de l'œil de paon sur l'olivier ?",
+    "Comment gérer l'irrigation de la tomate en été à Kairouan ?",
+    "Pourquoi les feuilles d'agrumes jaunissent-elles ?",
+  ],
+  en: [
+    "What are the symptoms of olive peacock spot and how to manage it?",
+    "How should I schedule summer irrigation for tomatoes in Tunisia?",
+    "What causes yellowing leaves in citrus trees?",
+  ],
+};
+
+export function ChatApp() {
+  const [lang, setLang] = useState<UILang>("ar");
+  const [dark, setDark] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [streaming, setStreaming] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editingText, setEditingText] = useState("");
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState("");
+  const [openReasoning, setOpenReasoning] = useState<Record<string, boolean>>({});
+
+  const abortRef = useRef<AbortController | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const isRtl = lang === "ar";
+
+  useEffect(() => {
+    const savedTheme = localStorage.getItem("agrillm_theme");
+    if (savedTheme === "dark") {
+      setDark(true);
+      document.documentElement.classList.add("dark");
+    }
+    const savedLang = localStorage.getItem("agrillm_lang") as UILang | null;
+    if (savedLang && ["ar", "fr", "en"].includes(savedLang)) {
+      setLang(savedLang);
+    }
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = isRtl ? "rtl" : "ltr";
+    localStorage.setItem("agrillm_lang", lang);
+  }, [lang, isRtl]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+    localStorage.setItem("agrillm_theme", dark ? "dark" : "light");
+  }, [dark]);
+
+  const loadConversations = async (q = searchQuery) => {
+    const url = q.trim()
+      ? `/api/conversations?q=${encodeURIComponent(q.trim())}`
+      : "/api/conversations";
+    const res = await fetch(url);
+    if (res.ok) {
+      const data = await res.json();
+      setConversations(data.conversations || []);
+    }
+  };
+
+  useEffect(() => {
+    loadConversations("");
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => loadConversations(searchQuery), 200);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, streaming]);
+
+  const selectConversation = async (id: string) => {
+    setActiveConvId(id);
+    setSidebarOpen(false);
+    const res = await fetch(`/api/conversations/${id}`);
+    if (res.ok) {
+      const data = await res.json();
+      setMessages(data.messages || []);
+    }
+  };
+
+  const startNewChat = () => {
+    if (streaming) abortRef.current?.abort();
+    setActiveConvId(null);
+    setMessages([]);
+    setSidebarOpen(false);
+  };
+
+  const togglePin = async (conv: Conversation) => {
+    await fetch(`/api/conversations/${conv.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pinned: !conv.pinned }),
+    });
+    loadConversations();
+  };
+
+  const submitRename = async (id: string) => {
+    if (!renameText.trim()) return;
+    await fetch(`/api/conversations/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: renameText.trim() }),
+    });
+    setRenamingId(null);
+    loadConversations();
+  };
+
+  const removeConversation = async (id: string) => {
+    await fetch(`/api/conversations/${id}`, { method: "DELETE" });
+    if (activeConvId === id) {
+      setActiveConvId(null);
+      setMessages([]);
+    }
+    loadConversations();
+  };
+
+  const sendMessages = async (historyToSend: ChatMessage[], convIdOverride?: string | null) => {
+    if (streaming) return;
+    const targetConvId = convIdOverride !== undefined ? convIdOverride : activeConvId;
+    const tempAssistantId = `tmp-a-${Date.now()}`;
+
+    const placeholderAssistant: ChatMessage = {
+      id: tempAssistantId,
+      role: "assistant",
+      content: "",
+      metadata: { reasoning: [], sources: { rag: [], web: [], docs: [] } },
+    };
+
+    setMessages([...historyToSend, placeholderAssistant]);
+    setStreaming(true);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          conversation_id: targetConvId,
+          messages: historyToSend.map((m) => ({ role: m.role, content: m.content })),
+          lang,
+        }),
+      });
+
+      if (!res.ok || !res.body) {
+        const errText = await res.text();
+        throw new Error(errText || `HTTP ${res.status}`);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let realConvId = targetConvId;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() || "";
+
+        for (const frame of frames) {
+          const lines = frame.split("\n");
+          let ev = "message";
+          let dataStr = "";
+          for (const line of lines) {
+            if (line.startsWith("event:")) ev = line.slice(6).trim();
+            else if (line.startsWith("data:")) dataStr += line.slice(5).trim();
+          }
+          if (!dataStr) continue;
+          let payload: Record<string, unknown>;
+          try {
+            payload = JSON.parse(dataStr);
+          } catch {
+            continue;
+          }
+
+          if (ev === "meta") {
+            realConvId = (payload.conversation_id as string) || realConvId;
+            if (realConvId && realConvId !== activeConvId) {
+              setActiveConvId(realConvId);
+            }
+          } else if (ev === "reasoning") {
+            const step = payload as unknown as ReasoningStep;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAssistantId
+                  ? {
+                      ...m,
+                      metadata: {
+                        ...m.metadata,
+                        reasoning: [...(m.metadata?.reasoning || []), step],
+                      },
+                    }
+                  : m
+              )
+            );
+          } else if (ev === "sources") {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAssistantId
+                  ? {
+                      ...m,
+                      metadata: {
+                        ...m.metadata,
+                        sources: payload as ChatMessage["metadata"] extends infer M
+                          ? M extends { sources?: infer S }
+                            ? S
+                            : never
+                          : never,
+                      },
+                    }
+                  : m
+              )
+            );
+          } else if (ev === "token") {
+            const delta = (payload.text as string) || "";
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAssistantId ? { ...m, content: m.content + delta } : m
+              )
+            );
+          } else if (ev === "error") {
+            const detail = (payload.detail as string) || "Stream error";
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAssistantId
+                  ? { ...m, content: m.content || detail }
+                  : m
+              )
+            );
+          } else if (ev === "done") {
+            const finalId = (payload.message_id as string) || tempAssistantId;
+            setMessages((prev) =>
+              prev.map((m) => (m.id === tempAssistantId ? { ...m, id: finalId } : m))
+            );
+          }
+        }
+      }
+    } catch (err: unknown) {
+      if ((err as { name?: string })?.name !== "AbortError") {
+        const msg = err instanceof Error ? err.message : "Request failed";
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === tempAssistantId ? { ...m, content: m.content || `Error: ${msg}` } : m
+          )
+        );
+      }
+    } finally {
+      setStreaming(false);
+      abortRef.current = null;
+      loadConversations();
+    }
+  };
+
+  const handleSend = () => {
+    const trimmed = input.trim();
+    if (!trimmed || streaming) return;
+    const userMsg: ChatMessage = {
+      id: `u-${Date.now()}`,
+      role: "user",
+      content: trimmed,
+    };
+    setInput("");
+    sendMessages([...messages, userMsg]);
+  };
+
+  const handleRegenerate = () => {
+    if (streaming || messages.length === 0) return;
+    const lastUserIdx = [...messages].reverse().findIndex((m) => m.role === "user");
+    if (lastUserIdx === -1) return;
+    const cutIdx = messages.length - 1 - lastUserIdx;
+    sendMessages(messages.slice(0, cutIdx + 1));
+  };
+
+  const handleSaveEdit = (idx: number) => {
+    if (!editingText.trim() || streaming) return;
+    const updated = messages.slice(0, idx + 1).map((m, i) =>
+      i === idx ? { ...m, content: editingText.trim() } : m
+    );
+    setEditingIdx(null);
+    sendMessages(updated);
+  };
+
+  const pinnedConvs = useMemo(() => conversations.filter((c) => c.pinned), [conversations]);
+  const recentConvs = useMemo(() => conversations.filter((c) => !c.pinned), [conversations]);
+
+  const lastUserIndex = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === "user") return i;
+    }
+    return -1;
+  }, [messages]);
+
+  return (
+    <div className="flex h-dvh w-full overflow-hidden bg-[var(--bg)] text-[var(--text)]">
+      {/* Mobile backdrop */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/40 md:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      {/* Sidebar */}
+      <aside
+        className={`fixed inset-y-0 z-40 flex w-72 flex-col border-e border-[var(--border)] bg-[var(--surface)] transition-transform md:static md:translate-x-0 ${
+          sidebarOpen
+            ? "translate-x-0"
+            : isRtl
+            ? "translate-x-full md:translate-x-0"
+            : "-translate-x-full md:translate-x-0"
+        } ${isRtl ? "right-0" : "left-0"}`}
+      >
+        <div className="flex items-center justify-between border-b border-[var(--border)] p-3">
+          <div className="flex items-center gap-2">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent)] text-sm font-bold text-white">
+              🌿
+            </span>
+            <div>
+              <div className="text-sm font-semibold">{t(lang, "appName")}</div>
+              <div className="text-[11px] text-[var(--text-muted)]">{t(lang, "subtitle")}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            className="rounded p-1 hover:bg-[var(--surface-2)] md:hidden"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="p-3 space-y-2">
+          <button
+            type="button"
+            onClick={startNewChat}
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-3 py-2 text-sm font-medium text-white hover:bg-[var(--accent-hover)]"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{t(lang, "newChat")}</span>
+          </button>
+
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-2.5 start-2.5 h-4 w-4 text-[var(--text-muted)]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t(lang, "searchChats")}
+              className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] py-1.5 ps-8 pe-3 text-xs outline-none focus:border-[var(--accent)]"
+            />
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-4">
+          {pinnedConvs.length > 0 && (
+            <div>
+              <div className="px-2 pb-1 text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                {t(lang, "pinned")}
+              </div>
+              {pinnedConvs.map((c) => (
+                <ConvRow
+                  key={c.id}
+                  conv={c}
+                  active={c.id === activeConvId}
+                  renaming={renamingId === c.id}
+                  renameText={renameText}
+                  onSelect={() => selectConversation(c.id)}
+                  onPin={() => togglePin(c)}
+                  onStartRename={() => {
+                    setRenamingId(c.id);
+                    setRenameText(c.title);
+                  }}
+                  onRenameChange={setRenameText}
+                  onRenameSubmit={() => submitRename(c.id)}
+                  onDelete={() => removeConversation(c.id)}
+                />
+              ))}
+            </div>
+          )}
+
+          <div>
+            {pinnedConvs.length > 0 && (
+              <div className="px-2 pb-1 text-[11px] font-semibold uppercase text-[var(--text-muted)]">
+                {t(lang, "recent")}
+              </div>
+            )}
+            {recentConvs.map((c) => (
+              <ConvRow
+                key={c.id}
+                conv={c}
+                active={c.id === activeConvId}
+                renaming={renamingId === c.id}
+                renameText={renameText}
+                onSelect={() => selectConversation(c.id)}
+                onPin={() => togglePin(c)}
+                onStartRename={() => {
+                  setRenamingId(c.id);
+                  setRenameText(c.title);
+                }}
+                onRenameChange={setRenameText}
+                onRenameSubmit={() => submitRename(c.id)}
+                onDelete={() => removeConversation(c.id)}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="border-t border-[var(--border)] p-2 space-y-1 text-xs">
+          <Link
+            href="/market"
+            className="flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--surface-2)]"
+          >
+            <TrendingUp className="h-4 w-4 text-[var(--accent)]" />
+            <span>{t(lang, "marketRadar")}</span>
+          </Link>
+          <Link
+            href="/settings"
+            className="flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--surface-2)]"
+          >
+            <Settings className="h-4 w-4 text-[var(--text-muted)]" />
+            <span>{t(lang, "settings")}</span>
+          </Link>
+        </div>
+      </aside>
+
+      {/* Main chat area */}
+      <main className="flex flex-1 flex-col min-w-0">
+        {/* Top bar */}
+        <header className="no-print flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className="rounded-lg p-1.5 hover:bg-[var(--surface-2)] md:hidden"
+              aria-label="Open menu"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <span className="text-sm font-semibold truncate">
+              {conversations.find((c) => c.id === activeConvId)?.title || t(lang, "newChat")}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <div className="flex rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5 text-xs">
+              {(["ar", "fr", "en"] as UILang[]).map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  onClick={() => setLang(l)}
+                  className={`rounded-md px-2 py-1 uppercase font-medium ${
+                    lang === l ? "bg-[var(--accent)] text-white" : "text-[var(--text-muted)]"
+                  }`}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setDark((d) => !d)}
+              className="rounded-lg border border-[var(--border)] p-1.5 hover:bg-[var(--surface-2)]"
+              aria-label="Toggle theme"
+            >
+              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+          </div>
+        </header>
+
+        {/* Messages */}
+        <div className="flex-1 overflow-y-auto px-3 py-5 md:px-6">
+          <div className="mx-auto max-w-3xl space-y-5">
+            {messages.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--surface-2)] text-3xl">
+                  🌱
+                </div>
+                <h1 className="text-xl font-bold">{t(lang, "welcomeTitle")}</h1>
+                <p className="mt-1 max-w-md text-sm text-[var(--text-muted)]">
+                  {t(lang, "welcomeDesc")}
+                </p>
+                <div className="mt-6 grid w-full gap-2 sm:grid-cols-3">
+                  {EXAMPLE_PROMPTS[lang].map((prompt, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => setInput(prompt)}
+                      dir="auto"
+                      className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-start text-xs leading-relaxed hover:border-[var(--accent)]"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              messages.map((msg, idx) => {
+                const isUser = msg.role === "user";
+                const reasoning = msg.metadata?.reasoning || [];
+                const ragSources = msg.metadata?.sources?.rag || [];
+                const isLastAssistant = !isUser && idx === messages.length - 1;
+
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
+                  >
+                    <div
+                      className={`max-w-[92%] md:max-w-[85%] rounded-2xl px-4 py-3 ${
+                        isUser
+                          ? "bg-[var(--accent)] text-white"
+                          : "border border-[var(--border)] bg-[var(--surface)]"
+                      }`}
+                    >
+                      {!isUser && reasoning.length > 0 && (
+                        <div className="mb-2 border-b border-[var(--border)] pb-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenReasoning((p) => ({ ...p, [msg.id]: !p[msg.id] }))
+                            }
+                            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
+                          >
+                            {openReasoning[msg.id] ? (
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5" />
+                            )}
+                            <span>
+                              {t(lang, "reasoning")} ({reasoning.length})
+                            </span>
+                          </button>
+                          {openReasoning[msg.id] && (
+                            <ul className="mt-1.5 space-y-1 text-xs text-[var(--text-muted)]">
+                              {reasoning.map((r, ri) => (
+                                <li key={ri} className="flex items-start gap-1.5">
+                                  <span className="font-mono text-[10px] uppercase text-[var(--accent)]">
+                                    [{r.step}]
+                                  </span>
+                                  <span>{r.detail}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      )}
+
+                      {editingIdx === idx ? (
+                        <div className="space-y-2">
+                          <textarea
+                            value={editingText}
+                            onChange={(e) => setEditingText(e.target.value)}
+                            dir="auto"
+                            rows={3}
+                            className="w-full rounded-lg bg-white/15 p-2 text-sm text-white outline-none"
+                          />
+                          <div className="flex justify-end gap-2 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => setEditingIdx(null)}
+                              className="rounded px-2 py-1 bg-black/20"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveEdit(idx)}
+                              className="rounded px-2 py-1 bg-white text-[var(--accent)] font-medium"
+                            >
+                              {t(lang, "send")}
+                            </button>
+                          </div>
+                        </div>
+                      ) : isUser ? (
+                        <div className="whitespace-pre-wrap text-sm md:text-[15px]" dir="auto">
+                          {msg.content}
+                        </div>
+                      ) : (
+                        <MarkdownRenderer
+                          content={msg.content || (streaming && isLastAssistant ? "..." : "")}
+                        />
+                      )}
+
+                      {!isUser && ragSources.length > 0 && (
+                        <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-[var(--border)] pt-2">
+                          {ragSources.map((s, si) => (
+                            <span
+                              key={si}
+                              className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 text-[11px] text-[var(--text-muted)]"
+                            >
+                              [{si + 1}] {s.title || s.source}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Message action bar */}
+                    <div className="no-print mt-1 flex items-center gap-2 px-1 text-xs text-[var(--text-muted)]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(msg.content);
+                          setCopiedId(msg.id);
+                          setTimeout(() => setCopiedId(null), 1500);
+                        }}
+                        className="inline-flex items-center gap-1 hover:text-[var(--text)]"
+                      >
+                        {copiedId === msg.id ? (
+                          <Check className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>{copiedId === msg.id ? t(lang, "copied") : t(lang, "copy")}</span>
+                      </button>
+
+                      {isUser && idx === lastUserIndex && !streaming && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingIdx(idx);
+                            setEditingText(msg.content);
+                          }}
+                          className="inline-flex items-center gap-1 hover:text-[var(--text)]"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                          <span>{t(lang, "edit")}</span>
+                        </button>
+                      )}
+
+                      {isLastAssistant && !streaming && (
+                        <button
+                          type="button"
+                          onClick={handleRegenerate}
+                          className="inline-flex items-center gap-1 hover:text-[var(--text)]"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          <span>{t(lang, "regenerate")}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+            <div ref={bottomRef} />
+          </div>
+        </div>
+
+        {/* Composer */}
+        <footer className="no-print border-t border-[var(--border)] bg-[var(--surface)] px-3 py-3 md:px-6">
+          <div className="mx-auto max-w-3xl">
+            <div className="flex items-end gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-2 focus-within:border-[var(--accent)]">
+              <button
+                type="button"
+                title="Attachments (coming in next phase)"
+                className="rounded-lg p-2 text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
+              >
+                <Paperclip className="h-4 w-4" />
+              </button>
+              <textarea
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSend();
+                  }
+                }}
+                dir="auto"
+                rows={1}
+                placeholder={t(lang, "placeholder")}
+                className="max-h-40 flex-1 resize-none bg-transparent py-1.5 text-sm outline-none"
+              />
+              {streaming ? (
+                <button
+                  type="button"
+                  onClick={() => abortRef.current?.abort()}
+                  className="inline-flex items-center gap-1 rounded-xl bg-red-600 px-3 py-2 text-xs font-medium text-white hover:bg-red-700"
+                >
+                  <Square className="h-3.5 w-3.5" />
+                  <span>{t(lang, "stop")}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSend}
+                  disabled={!input.trim()}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent)] px-3 py-2 text-xs font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-40"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>{t(lang, "send")}</span>
+                </button>
+              )}
+            </div>
+            <p className="mt-1.5 text-center text-[11px] text-[var(--text-muted)]">
+              {t(lang, "disclaimer")}
+            </p>
+          </div>
+        </footer>
+      </main>
+    </div>
+  );
+}
+
+function ConvRow({
+  conv,
+  active,
+  renaming,
+  renameText,
+  onSelect,
+  onPin,
+  onStartRename,
+  onRenameChange,
+  onRenameSubmit,
+  onDelete,
+}: {
+  conv: Conversation;
+  active: boolean;
+  renaming: boolean;
+  renameText: string;
+  onSelect: () => void;
+  onPin: () => void;
+  onStartRename: () => void;
+  onRenameChange: (v: string) => void;
+  onRenameSubmit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div
+      className={`group flex items-center justify-between rounded-lg px-2.5 py-2 text-xs cursor-pointer ${
+        active ? "bg-[var(--surface-2)] font-medium" : "hover:bg-[var(--surface-2)]/60"
+      }`}
+      onClick={onSelect}
+    >
+      {renaming ? (
+        <input
+          value={renameText}
+          onChange={(e) => onRenameChange(e.target.value)}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onRenameSubmit();
+          }}
+          onBlur={onRenameSubmit}
+          autoFocus
+          className="w-full rounded border border-[var(--accent)] bg-[var(--bg)] px-1.5 py-0.5 text-xs outline-none"
+        />
+      ) : (
+        <>
+          <span className="truncate flex-1" dir="auto">
+            {conv.title}
+          </span>
+          <div
+            className="hidden group-hover:flex items-center gap-1 ms-1"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button type="button" onClick={onPin} className="p-0.5 hover:text-[var(--accent)]">
+              <Pin className="h-3.5 w-3.5" />
+            </button>
+            <button type="button" onClick={onStartRename} className="p-0.5 hover:text-[var(--accent)]">
+              <Edit3 className="h-3.5 w-3.5" />
+            </button>
+            <button type="button" onClick={onDelete} className="p-0.5 hover:text-red-500">
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
