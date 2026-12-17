@@ -219,7 +219,7 @@ export function ChatApp() {
         content: data.diagnosis?.likely_disease
           ? `**${data.diagnosis.likely_disease}** (${Math.round((data.diagnosis.confidence || 0) * 100)}%)`
           : data.diagnosis?.disclaimer || "Photo analyzed.",
-        metadata: { diagnosis: data.diagnosis },
+        metadata: { diagnosis: data.diagnosis, attachment_id: data.attachment_id },
       };
       setMessages((prev) => [...prev, userMsg, diagMsg]);
     } finally {
@@ -939,7 +939,10 @@ export function ChatApp() {
                             content={msg.content || (streaming && isLastAssistant ? "..." : "")}
                           />
                           {msg.metadata?.diagnosis && (
-                            <DiagnosisCard diagnosis={msg.metadata.diagnosis} />
+                            <DiagnosisCard
+                              diagnosis={msg.metadata.diagnosis}
+                              attachmentId={msg.metadata.attachment_id}
+                            />
                           )}
                         </>
                       )}

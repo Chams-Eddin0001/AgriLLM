@@ -1,13 +1,45 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { AlertTriangle, CheckCircle2, HelpCircle, ShieldAlert } from "lucide-react";
+import { apiFetch } from "@/lib/api";
 import type { DiagnosisResult } from "@/lib/types";
 
-export function DiagnosisCard({ diagnosis }: { diagnosis: DiagnosisResult }) {
+export function DiagnosisCard({
+  diagnosis,
+  attachmentId,
+}: {
+  diagnosis: DiagnosisResult;
+  attachmentId?: string;
+}) {
+  const [feedbackSent, setFeedbackSent] = useState(false);
+  const [showCorrection, setShowCorrection] = useState(false);
+  const [userLabel, setUserLabel] = useState("");
+  const [consentToTrain, setConsentToTrain] = useState(false);
+
   const isUncertain = diagnosis.diagnosis_status === "uncertain" || diagnosis.needs_better_photo;
   const isHealthy = diagnosis.diagnosis_status === "healthy";
   const notPlant = !diagnosis.is_plant || diagnosis.diagnosis_status === "not_plant";
+
+  const submitVisionFeedback = async (isCorrect: boolean) => {
+    if (!attachmentId) return;
+    const res = await apiFetch("/api/vision/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        attachment_id: attachmentId,
+        is_correct: isCorrect,
+        predicted_label: diagnosis.likely_disease || diagnosis.candidates?.[0]?.disease_id || null,
+        user_label: isCorrect ? null : userLabel.trim() || null,
+        confidence: diagnosis.confidence || 0,
+        consent_to_train: consentToTrain,
+      }),
+    });
+    if (res.ok) {
+      setFeedbackSent(true);
+      setShowCorrection(false);
+    }
+  };
 
   return (
     <div
@@ -104,6 +136,60 @@ export function DiagnosisCard({ diagnosis }: { diagnosis: DiagnosisResult }) {
             )}
           </div>
         )}
+
+      {attachmentId && !feedbackSent && (
+        <div className="border-t border-[var(--border)] pt-2 space-y-2">
+          <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={consentToTrain}
+              onChange={(e) => setConsentToTrain(e.target.checked)}
+              className="accent-[var(--accent)]"
+            />
+            <span>Allow this EXIF-stripped photo to improve AgriLLM plant vision (opt-in)</span>
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => submitVisionFeedback(true)}
+              className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)]"
+            >
+              Correct
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCorrection((s) => !s)}
+              className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] hover:border-red-500"
+            >
+              Wrong
+            </button>
+          </div>
+          {showCorrection && (
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={userLabel}
+                onChange={(e) => setUserLabel(e.target.value)}
+                placeholder="Correct disease or crop label..."
+                className="flex-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px]"
+              />
+              <button
+                type="button"
+                onClick={() => submitVisionFeedback(false)}
+                className="rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11px] text-white"
+              >
+                Submit
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {feedbackSent && (
+        <div className="border-t border-[var(--border)] pt-1.5 text-[11px] text-green-700 dark:text-green-400">
+          Thank you — vision feedback recorded.
+        </div>
+      )}
 
       {diagnosis.disclaimer && (
         <div className="border-t border-[var(--border)] pt-1.5 text-[11px] text-[var(--text-muted)]">

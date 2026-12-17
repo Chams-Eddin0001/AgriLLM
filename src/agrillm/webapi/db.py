@@ -146,6 +146,21 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_msg ON feedback(message_id);
+
+CREATE TABLE IF NOT EXISTS vision_submissions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    image_path TEXT NOT NULL,
+    model_version TEXT NOT NULL,
+    predicted_label TEXT,
+    confidence REAL NOT NULL DEFAULT 0.0,
+    user_label TEXT,
+    consent_to_train INTEGER NOT NULL DEFAULT 0,
+    review_status TEXT NOT NULL DEFAULT 'pending' CHECK(review_status IN ('pending', 'verified', 'rejected')),
+    reviewed_by TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_vision_review ON vision_submissions(review_status, confidence ASC, created_at DESC);
 """
 
 

@@ -224,6 +224,24 @@ _HOLE_DAMAGE_KEYWORDS: set[str] = {
     "trou", "trous", "perforation", "perforé", "mâché", "criblure", "chenille", "dévoré",
 }
 
+
+def _has_keyword_boundary(text: str, keywords: set[str]) -> bool:
+    """Word-boundary keyword check (avoids false positives like 'hole' in 'whole')."""
+    if not text:
+        return False
+    low = text.lower()
+    for kw in keywords:
+        k = kw.lower().strip()
+        if not k:
+            continue
+        if any("\u0600" <= c <= "\u06ff" for c in k):
+            if re.search(rf"(?:^|[\s،؟.,!]){re.escape(k)}(?=$|[\s،؟.,!])", low):
+                return True
+        else:
+            if re.search(rf"\b{re.escape(k)}\b", low):
+                return True
+    return False
+
 _SIGN_TRANSLATIONS: dict[str, dict[str, str]] = {
     "irregular holes": {
         "ar": "ثقوب وتآكل غير منتظم في نسيج الورقة",
@@ -642,8 +660,8 @@ def _parse_diagnose_json(raw_text: str, lang_eff: str, crop_hint: Optional[str] 
     else:
         # Detect physical damage or disease tokens across all visual outputs
         all_sign_text = " ".join(visible_signs + raw_symptoms).lower()
-        has_damage_signs = any(k in all_sign_text for k in _DAMAGE_KEYWORDS)
-        has_hole_signs = any(k in all_sign_text for k in _HOLE_DAMAGE_KEYWORDS)
+        has_damage_signs = _has_keyword_boundary(all_sign_text, _DAMAGE_KEYWORDS)
+        has_hole_signs = _has_keyword_boundary(all_sign_text, _HOLE_DAMAGE_KEYWORDS)
 
         # If abnormal signs are present, purge contradictory 'healthy' labels
         if has_damage_signs:

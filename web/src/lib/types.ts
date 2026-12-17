@@ -70,6 +70,7 @@ export interface MessageMetadata {
   memory_used?: boolean;
   memory_proposals?: MemoryProposal[];
   diagnosis?: DiagnosisResult;
+  attachment_id?: string;
   attachment_names?: string[];
 }
 

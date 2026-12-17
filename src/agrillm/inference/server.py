@@ -186,6 +186,7 @@ def create_app() -> FastAPI:
     from agrillm.webapi.market import router as market_router
     from agrillm.webapi.memory import router as memory_router
     from agrillm.webapi.uploads import router as uploads_router
+    from agrillm.webapi.vision_engine import router as vision_engine_router
 
     cors_raw = os.environ.get("AGRILLM_CORS_ORIGINS", "http://127.0.0.1:3000,http://localhost:3000")
     cors_origins = [o.strip() for o in cors_raw.split(",") if o.strip()]
@@ -204,6 +205,7 @@ def create_app() -> FastAPI:
     app.include_router(market_router)
     app.include_router(memory_router)
     app.include_router(uploads_router)
+    app.include_router(vision_engine_router)
 
     @app.get("/health")
     def health():

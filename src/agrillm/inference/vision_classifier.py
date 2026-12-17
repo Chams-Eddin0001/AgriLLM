@@ -69,6 +69,9 @@ class VisionClassifier:
         self.crop_map: dict[str, str] = (
             classes.get("crop_map", {}) if isinstance(classes, dict) else {}
         )
+        self.temperature: float = (
+            float(classes.get("temperature", 1.35)) if isinstance(classes, dict) else 1.35
+        )
         self.model = None
         self.onnx_session = None
 
@@ -160,7 +163,8 @@ class VisionClassifier:
                 if isinstance(logits, tuple):
                     logits = logits[0]
 
-        probs = torch.softmax(logits, dim=-1).squeeze(0).cpu().numpy()
+        temp = max(0.2, float(getattr(self, "temperature", 1.35)))
+        probs = torch.softmax(logits / temp, dim=-1).squeeze(0).cpu().numpy()
 
         norm_crop = normalize_crop_key(crop)
         valid_indices = list(range(len(self.classes)))
