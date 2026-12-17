@@ -30,9 +30,10 @@ def _admin_headers(extra: Optional[dict[str, str]] = None) -> dict[str, str]:
     key = get_service_role_key()
     h = {
         "apikey": key,
-        "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
     }
+    if key.startswith("eyJ"):
+        h["Authorization"] = f"Bearer {key}"
     if extra:
         h.update(extra)
     return h
@@ -82,10 +83,11 @@ def storage_upload(bucket: str, path: str, data: bytes, content_type: str) -> No
     key = get_service_role_key()
     headers = {
         "apikey": key,
-        "Authorization": f"Bearer {key}",
         "Content-Type": content_type,
         "x-upsert": "true",
     }
+    if key.startswith("eyJ"):
+        headers["Authorization"] = f"Bearer {key}"
     resp = httpx.post(url, headers=headers, content=data, timeout=20.0)
     resp.raise_for_status()
 
