@@ -97,7 +97,18 @@ def _ensure_local_default_user(conn) -> str:
 
 
 def get_current_user_id_optional(request: Request) -> str:
-    """Resolve authenticated user_id from session cookie, or fallback in local dev."""
+    """
+    Resolve authenticated user_id:
+    1) Verified Supabase JWT (`Authorization: Bearer ...`) -> `sub`
+    2) Legacy local session cookie (when Supabase auth is not required)
+    3) Local fallback user in dev when AGRILLM_REQUIRE_SUPABASE_AUTH != 1
+    """
+    from agrillm.webapi.supabase_auth import resolve_supabase_user_id
+
+    supa_uid = resolve_supabase_user_id(request, required=False)
+    if supa_uid:
+        return supa_uid
+
     from agrillm.webapi.auth import resolve_session
     from agrillm.webapi.security import verify_csrf
 

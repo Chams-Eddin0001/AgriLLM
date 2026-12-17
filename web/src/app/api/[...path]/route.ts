@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { createServerSupabase, isSupabaseServerEnvSet } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,6 +21,21 @@ async function proxyRequest(req: NextRequest, context: { params: Promise<{ path:
   const csrf = req.headers.get("x-csrf-token");
   if (csrf) headers.set("x-csrf-token", csrf);
   if (API_KEY) headers.set("x-api-key", API_KEY);
+
+  // Inject verified Supabase session access_token server-side (never expose service_role to browser)
+  if (isSupabaseServerEnvSet()) {
+    try {
+      const supabase = await createServerSupabase();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (session?.access_token) {
+        headers.set("authorization", `Bearer ${session.access_token}`);
+      }
+    } catch {
+      // Ignore if session lookup fails
+    }
+  }
 
   const method = req.method.toUpperCase();
   const hasBody = !["GET", "HEAD"].includes(method);
