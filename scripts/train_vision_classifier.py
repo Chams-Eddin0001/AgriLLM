@@ -35,6 +35,8 @@ def parse_args():
     parser.add_argument("--batch_size", type=int, default=32, help="Batch size")
     parser.add_argument("--lr", type=float, default=1e-3, help="Learning rate")
     parser.add_argument("--img_size", type=int, default=224, help="Input image resolution")
+    parser.add_argument("--test_dir", type=str, default=None, help="Frozen held-out test ImageFolder (never used in training)")
+    parser.add_argument("--version", type=str, default="v1", help="Model version tag for registry")
     return parser.parse_args()
 
 
@@ -93,9 +95,12 @@ def main():
         return
 
     train_tf = transforms.Compose([
-        transforms.RandomResizedCrop(args.img_size, scale=(0.8, 1.0)),
+        transforms.RandomResizedCrop(args.img_size, scale=(0.7, 1.0)),
         transforms.RandomHorizontalFlip(),
-        transforms.ColorJitter(brightness=0.15, contrast=0.15),
+        transforms.RandomVerticalFlip(p=0.2),
+        transforms.RandomRotation(degrees=20),
+        transforms.RandomAffine(degrees=0, translate=(0.08, 0.08), scale=(0.9, 1.1)),
+        transforms.ColorJitter(brightness=0.25, contrast=0.25, saturation=0.2, hue=0.05),
         transforms.ToTensor(),
         transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
     ])
@@ -148,8 +153,18 @@ def main():
         pin_memory=torch.cuda.is_available(),
     )
 
+    # Class balancing via inverse-frequency loss weights
+    from collections import Counter
+
+    label_counts = Counter(full_dataset.targets[i] for i in train_raw.indices)
+    total_train = sum(label_counts.values())
+    class_weights = torch.tensor(
+        [total_train / (num_classes * max(1, label_counts[c])) for c in range(num_classes)],
+        dtype=torch.float32,
+        device=device,
+    )
     model = build_model(args.model_name, num_classes).to(device)
-    criterion = nn.CrossEntropyLoss(label_smoothing=0.1)
+    criterion = nn.CrossEntropyLoss(weight=class_weights, label_smoothing=0.1)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
     scaler = torch.amp.GradScaler("cuda", enabled=torch.cuda.is_available())
@@ -228,6 +243,35 @@ def main():
         print(f"  -> Saved ONNX model: {onnx_path}")
     except Exception as e:
         print(f"  (ONNX export skipped: {e})")
+
+    # Frozen held-out test set evaluation + metrics JSON + promotion gate
+    eval_loader = val_loader
+    if args.test_dir and Path(args.test_dir).exists():
+        test_ds = datasets.ImageFolder(str(args.test_dir), transform=val_tf)
+        eval_loader = DataLoader(test_ds, batch_size=args.batch_size, shuffle=False)
+
+    model.eval()
+    all_targets: list[int] = []
+    all_probs = []
+    with torch.no_grad():
+        for imgs, labels in eval_loader:
+            logits = model(imgs)
+            probs = torch.softmax(logits / 1.35, dim=-1).cpu().numpy()
+            all_targets.extend(labels.tolist())
+            all_probs.append(probs)
+
+    if all_targets:
+        import numpy as np
+        from scripts.vision_registry import compute_classification_metrics, register_and_maybe_promote
+
+        metrics = compute_classification_metrics(all_targets, np.vstack(all_probs), classes)
+        metrics["version"] = args.version
+        (out_dir / "vision_classifier_metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+        if (out_dir / "vision_classifier.onnx").exists():
+            promoted, reason = register_and_maybe_promote(
+                args.version, out_dir / "vision_classifier.onnx", meta_path, metrics
+            )
+            print(f"📊 Registry ({args.version}): {reason}")
 
     print("✅ Training & export completed successfully!")
 
