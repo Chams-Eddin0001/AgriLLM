@@ -44,6 +44,10 @@ export default function SignupPage() {
       setError("Supabase is not configured yet. See docs/SUPABASE_SETUP.md.");
       return;
     }
+    if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !captchaToken) {
+      setError("Please wait for the CAPTCHA verification to complete.");
+      return;
+    }
     setLoading(true);
     try {
       const supabase = createClient();
@@ -61,8 +65,20 @@ export default function SignupPage() {
         },
       });
       if (signErr) {
-        // Generic message to prevent user enumeration
-        setError("Could not complete signup. Please check your details and try again.");
+        const msg = (signErr.message || "").toLowerCase();
+        console.error("Supabase signup error:", signErr.status, signErr.message);
+        if (msg.includes("captcha")) {
+          setError("CAPTCHA verification failed. Please refresh and complete the Turnstile check.");
+        } else if (msg.includes("rate limit") || signErr.status === 429) {
+          setError("Too many signup attempts. Please wait a few minutes and try again.");
+        } else if (msg.includes("sending confirmation") || msg.includes("smtp") || msg.includes("mail")) {
+          setError("Could not send confirmation email. Check Supabase SMTP settings.");
+        } else if (msg.includes("weak") || msg.includes("pwned") || msg.includes("leaked")) {
+          setError("Password is too weak or found in known breaches. Choose a stronger password.");
+        } else {
+          // Generic message to prevent user enumeration
+          setError("Could not complete signup. Please check your details and try again.");
+        }
         return;
       }
       setSuccess(

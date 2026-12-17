@@ -23,6 +23,10 @@ export default function LoginPage() {
       setError("Supabase is not configured yet. See docs/SUPABASE_SETUP.md.");
       return;
     }
+    if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !captchaToken) {
+      setError("Please wait for the CAPTCHA verification to complete.");
+      return;
+    }
     setLoading(true);
     try {
       const supabase = createClient();
@@ -32,8 +36,16 @@ export default function LoginPage() {
         options: captchaToken ? { captchaToken } : undefined,
       });
       if (authErr) {
-        // Generic error message (no user enumeration)
-        setError("Invalid email or password, or email not yet confirmed.");
+        const msg = (authErr.message || "").toLowerCase();
+        console.error("Supabase login error:", authErr.status, authErr.message);
+        if (msg.includes("captcha")) {
+          setError("CAPTCHA verification failed. Please refresh and complete the Turnstile check.");
+        } else if (msg.includes("rate limit") || authErr.status === 429) {
+          setError("Too many login attempts. Please wait a moment and try again.");
+        } else {
+          // Generic error message (no user enumeration)
+          setError("Invalid email or password, or email not yet confirmed.");
+        }
         return;
       }
       router.push("/");
