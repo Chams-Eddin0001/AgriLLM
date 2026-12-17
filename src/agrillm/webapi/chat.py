@@ -127,32 +127,9 @@ def list_conversations(
     q: Optional[str] = Query(None, max_length=120),
     user_id: str = Depends(get_current_user_id_optional),
 ):
-    with get_conn() as conn:
-        if q and q.strip():
-            like = f"%{q.strip()}%"
-            rows = conn.execute(
-                """
-                SELECT DISTINCT c.id, c.title, c.lang, c.pinned, c.created_at, c.updated_at
-                FROM conversations c
-                LEFT JOIN messages m ON m.conversation_id = c.id
-                WHERE c.user_id = ? AND (c.title LIKE ? OR m.content LIKE ?)
-                ORDER BY c.pinned DESC, c.updated_at DESC
-                LIMIT 100
-                """,
-                (user_id, like, like),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                """
-                SELECT id, title, lang, pinned, created_at, updated_at
-                FROM conversations
-                WHERE user_id = ?
-                ORDER BY pinned DESC, updated_at DESC
-                LIMIT 100
-                """,
-                (user_id,),
-            ).fetchall()
-    return {"conversations": [dict(r) for r in rows]}
+    from agrillm.webapi.store import list_conversations as store_list_convs
+
+    return {"conversations": store_list_convs(user_id, q=q)}
 
 
 @router.post("/conversations")
@@ -160,17 +137,9 @@ def create_conversation(
     body: ConversationCreate,
     user_id: str = Depends(get_current_user_id_optional),
 ):
-    cid = str(uuid.uuid4())
-    now = _now_iso()
-    with get_conn() as conn:
-        conn.execute(
-            """
-            INSERT INTO conversations (id, user_id, title, lang, pinned, rolling_summary, summary_upto_idx, created_at, updated_at)
-            VALUES (?, ?, ?, ?, 0, '', 0, ?, ?)
-            """,
-            (cid, user_id, body.title.strip(), body.lang, now, now),
-        )
-    return {"id": cid, "title": body.title.strip(), "lang": body.lang, "pinned": 0, "created_at": now, "updated_at": now}
+    from agrillm.webapi.store import create_conversation as store_create_conv
+
+    return store_create_conv(user_id, title=body.title, lang=body.lang)
 
 
 @router.get("/conversations/{conversation_id}")
@@ -178,26 +147,12 @@ def get_conversation(
     conversation_id: str,
     user_id: str = Depends(get_current_user_id_optional),
 ):
-    with get_conn() as conn:
-        conv = conn.execute(
-            "SELECT id, title, lang, pinned, rolling_summary, created_at, updated_at FROM conversations WHERE id = ? AND user_id = ?",
-            (conversation_id, user_id),
-        ).fetchone()
-        if not conv:
-            raise HTTPException(status_code=404, detail="Conversation not found")
-        msgs = conn.execute(
-            "SELECT id, role, content, metadata_json, created_at FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at ASC",
-            (conversation_id, user_id),
-        ).fetchall()
-    messages = []
-    for m in msgs:
-        d = dict(m)
-        try:
-            d["metadata"] = json.loads(d.pop("metadata_json") or "{}")
-        except json.JSONDecodeError:
-            d["metadata"] = {}
-        messages.append(d)
-    return {"conversation": dict(conv), "messages": messages}
+    from agrillm.webapi.store import get_conversation_detail
+
+    detail = get_conversation_detail(user_id, conversation_id)
+    if not detail:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return detail
 
 
 @router.patch("/conversations/{conversation_id}")
@@ -206,37 +161,18 @@ def patch_conversation(
     body: ConversationPatch,
     user_id: str = Depends(get_current_user_id_optional),
 ):
-    with get_conn() as conn:
-        conv = conn.execute(
-            "SELECT id FROM conversations WHERE id = ? AND user_id = ?",
-            (conversation_id, user_id),
-        ).fetchone()
-        if not conv:
-            raise HTTPException(status_code=404, detail="Conversation not found")
-        updates: list[str] = []
-        params: list[Any] = []
-        if body.title is not None:
-            updates.append("title = ?")
-            params.append(body.title.strip())
-        if body.pinned is not None:
-            updates.append("pinned = ?")
-            params.append(1 if body.pinned else 0)
-        if body.lang is not None:
-            updates.append("lang = ?")
-            params.append(body.lang)
-        if updates:
-            updates.append("updated_at = ?")
-            params.append(_now_iso())
-            params.extend([conversation_id, user_id])
-            conn.execute(
-                f"UPDATE conversations SET {', '.join(updates)} WHERE id = ? AND user_id = ?",
-                tuple(params),
-            )
-        row = conn.execute(
-            "SELECT id, title, lang, pinned, created_at, updated_at FROM conversations WHERE id = ? AND user_id = ?",
-            (conversation_id, user_id),
-        ).fetchone()
-    return {"conversation": dict(row)}
+    from agrillm.webapi.store import patch_conversation as store_patch_conv
+
+    updated = store_patch_conv(
+        user_id,
+        conversation_id,
+        title=body.title,
+        pinned=body.pinned,
+        lang=body.lang,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return {"conversation": updated}
 
 
 @router.delete("/conversations/{conversation_id}")
@@ -244,13 +180,10 @@ def delete_conversation(
     conversation_id: str,
     user_id: str = Depends(get_current_user_id_optional),
 ):
-    with get_conn() as conn:
-        cur = conn.execute(
-            "DELETE FROM conversations WHERE id = ? AND user_id = ?",
-            (conversation_id, user_id),
-        )
-        if cur.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Conversation not found")
+    from agrillm.webapi.store import delete_conversation as store_delete_conv
+
+    if not store_delete_conv(user_id, conversation_id):
+        raise HTTPException(status_code=404, detail="Conversation not found")
     return {"deleted": True, "id": conversation_id}
 
 
@@ -271,38 +204,32 @@ def chat_sse(
     lang_eff = "ar" if req.lang == "tn" else (req.lang or detect_lang(last_user_msg))
     now = _now_iso()
 
-    with get_conn() as conn:
-        conv_id = req.conversation_id
-        rolling_summary = ""
-        is_new_conv = False
-        if conv_id:
-            row = conn.execute(
-                "SELECT id, title, rolling_summary FROM conversations WHERE id = ? AND user_id = ?",
-                (conv_id, user_id),
-            ).fetchone()
-            if not row:
-                raise HTTPException(status_code=404, detail="Conversation not found")
-            rolling_summary = row["rolling_summary"] or ""
-            conv_title = row["title"]
-        else:
-            is_new_conv = True
-            conv_id = str(uuid.uuid4())
-            conv_title = _auto_title(last_user_msg)
-            conn.execute(
-                "INSERT INTO conversations (id, user_id, title, lang, pinned, rolling_summary, summary_upto_idx, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, 0, '', 0, ?, ?)",
-                (conv_id, user_id, conv_title, req.lang or lang_eff, now, now),
-            )
+    from agrillm.webapi.store import (
+        create_conversation as store_create_conv,
+        get_conversation_detail,
+        insert_message,
+        patch_conversation as store_patch_conv,
+    )
 
-        user_msg_id = str(uuid.uuid4())
-        assistant_msg_id = str(uuid.uuid4())
-        conn.execute(
-            "INSERT INTO messages (id, conversation_id, user_id, role, content, metadata_json, created_at) VALUES (?, ?, ?, 'user', ?, ?, ?)",
-            (user_msg_id, conv_id, user_id, last_user_msg, json.dumps({"attachment_ids": req.attachment_ids}), now),
-        )
-        if not is_new_conv and conv_title in ("New chat", "محادثة جديدة", "Nouvelle discussion"):
+    conv_id = req.conversation_id
+    rolling_summary = ""
+    if conv_id:
+        detail = get_conversation_detail(user_id, conv_id)
+        if not detail:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        rolling_summary = detail["conversation"].get("rolling_summary") or ""
+        conv_title = detail["conversation"].get("title") or "New chat"
+        if conv_title in ("New chat", "محادثة جديدة", "Nouvelle discussion"):
             conv_title = _auto_title(last_user_msg)
-            conn.execute("UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?", (conv_title, now, conv_id))
+            store_patch_conv(user_id, conv_id, title=conv_title)
+    else:
+        conv_title = _auto_title(last_user_msg)
+        created = store_create_conv(user_id, title=conv_title, lang=req.lang or lang_eff)
+        conv_id = created["id"]
+
+    user_msg_id = str(uuid.uuid4())
+    assistant_msg_id = str(uuid.uuid4())
+    insert_message(user_msg_id, conv_id, user_id, "user", last_user_msg, {"attachment_ids": req.attachment_ids})
 
     def event_stream() -> Iterator[str]:
         reasoning_steps: list[dict[str, str]] = []
@@ -505,14 +432,6 @@ def _save_assistant_message(
     metadata: dict[str, Any],
     rolling_summary: str,
 ) -> None:
-    now = _now_iso()
-    with get_conn() as conn:
-        conn.execute(
-            "INSERT INTO messages (id, conversation_id, user_id, role, content, metadata_json, created_at) "
-            "VALUES (?, ?, ?, 'assistant', ?, ?, ?)",
-            (msg_id, conv_id, user_id, content, json.dumps(metadata, ensure_ascii=False), now),
-        )
-        conn.execute(
-            "UPDATE conversations SET rolling_summary = ?, updated_at = ? WHERE id = ? AND user_id = ?",
-            (rolling_summary, now, conv_id, user_id),
-        )
+    from agrillm.webapi.store import insert_message
+
+    insert_message(msg_id, conv_id, user_id, "assistant", content, metadata, rolling_summary=rolling_summary)

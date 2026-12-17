@@ -92,6 +92,7 @@ class SettingsPatch(BaseModel):
     display_name: Optional[str] = Field(None, min_length=1, max_length=80)
     ui_lang: Optional[str] = Field(None, pattern="^(ar|fr|en)$")
     theme: Optional[str] = Field(None, pattern="^(light|dark)$")
+    governorate: Optional[str] = Field(None, max_length=80)
     memory_enabled: Optional[bool] = None
 
 
@@ -181,6 +182,26 @@ def logout(request: Request, response: Response):
 
 @router.get("/auth/me")
 def me(request: Request):
+    from agrillm.webapi.store import get_profile
+    from agrillm.webapi.supabase_auth import resolve_supabase_user_id
+
+    supa_uid = resolve_supabase_user_id(request, required=False)
+    if supa_uid:
+        prof = get_profile(supa_uid) or {}
+        return {
+            "user": {
+                "id": supa_uid,
+                "email": "",
+                "display_name": prof.get("display_name", ""),
+                "ui_lang": prof.get("ui_lang", "ar"),
+                "governorate": prof.get("governorate", ""),
+                "theme": "light",
+                "memory_enabled": bool(prof.get("memory_enabled", True)),
+                "is_guest": False,
+            },
+            "csrf_token": "",
+        }
+
     sess = resolve_session(request)
     if sess:
         return {
@@ -211,6 +232,20 @@ def me(request: Request):
 
 @router.patch("/settings")
 def update_settings(body: SettingsPatch, request: Request):
+    from agrillm.webapi.store import update_profile
+    from agrillm.webapi.supabase_auth import resolve_supabase_user_id
+
+    supa_uid = resolve_supabase_user_id(request, required=False)
+    if supa_uid:
+        user_obj = update_profile(
+            supa_uid,
+            display_name=body.display_name,
+            ui_lang=body.ui_lang,
+            governorate=body.governorate,
+            memory_enabled=body.memory_enabled,
+        )
+        return {"user": user_obj}
+
     sess = resolve_session(request)
     if sess:
         verify_csrf(sess["csrf_token"], request.headers.get("x-csrf-token"))
@@ -257,28 +292,18 @@ def update_settings(body: SettingsPatch, request: Request):
 
 
 @router.get("/auth/export")
-def export_my_data(sess: dict = Depends(require_session)):
-    uid = sess["user_id"]
-    with get_conn() as conn:
-        user = conn.execute(
-            "SELECT id, email, display_name, ui_lang, theme, memory_enabled, created_at FROM users WHERE id = ?",
-            (uid,),
-        ).fetchone()
-        convs = [dict(r) for r in conn.execute("SELECT * FROM conversations WHERE user_id = ?", (uid,)).fetchall()]
-        msgs = [dict(r) for r in conn.execute("SELECT * FROM messages WHERE user_id = ?", (uid,)).fetchall()]
-        mems = [dict(r) for r in conn.execute("SELECT * FROM memory_items WHERE user_id = ?", (uid,)).fetchall()]
-        docs = [dict(r) for r in conn.execute("SELECT * FROM documents WHERE user_id = ?", (uid,)).fetchall()]
-        fb = [dict(r) for r in conn.execute("SELECT * FROM feedback WHERE user_id = ?", (uid,)).fetchall()]
+def export_my_data(request: Request):
+    from agrillm.webapi.store import export_user_bundle
+    from agrillm.webapi.supabase_auth import resolve_supabase_user_id
 
-    bundle = {
-        "exported_at": _now_iso(),
-        "user": dict(user) if user else {},
-        "conversations": convs,
-        "messages": msgs,
-        "memory_items": mems,
-        "documents": docs,
-        "feedback": fb,
-    }
+    supa_uid = resolve_supabase_user_id(request, required=False)
+    if supa_uid:
+        uid = supa_uid
+    else:
+        sess = require_session(request)
+        uid = sess["user_id"]
+
+    bundle = export_user_bundle(uid)
     return Response(
         content=json.dumps(bundle, ensure_ascii=False, indent=2),
         media_type="application/json",
@@ -287,14 +312,16 @@ def export_my_data(sess: dict = Depends(require_session)):
 
 
 @router.delete("/auth/account")
-def delete_my_account(response: Response, sess: dict = Depends(require_session)):
-    uid = sess["user_id"]
-    with get_conn() as conn:
-        conn.execute("DELETE FROM users WHERE id = ?", (uid,))
+def delete_my_account(request: Request, response: Response):
+    from agrillm.webapi.store import delete_user_completely
+    from agrillm.webapi.supabase_auth import resolve_supabase_user_id
 
-    user_dir = Path(os.environ.get("AGRILLM_USER_DATA_DIR", "data/user")) / uid
-    if user_dir.exists() and user_dir.is_dir():
-        shutil.rmtree(user_dir, ignore_errors=True)
+    supa_uid = resolve_supabase_user_id(request, required=False)
+    if supa_uid:
+        delete_user_completely(supa_uid)
+        return {"deleted": True}
 
+    sess = require_session(request)
+    delete_user_completely(sess["user_id"])
     response.delete_cookie(SESSION_COOKIE_NAME, path="/")
     return {"deleted": True}

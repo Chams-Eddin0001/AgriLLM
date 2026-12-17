@@ -731,18 +731,25 @@ export function ChatApp() {
             <span>{t(lang, "marketRadar")}</span>
           </Link>
           <Link
-            href="/settings"
+            href="/account"
             className="flex items-center justify-between rounded-lg px-2.5 py-2 hover:bg-[var(--surface-2)]"
           >
             <span className="flex items-center gap-2">
               <Settings className="h-4 w-4 text-[var(--text-muted)]" />
-              <span>{t(lang, "settings")}</span>
+              <span>Account</span>
             </span>
             {user && (
               <span className="text-[10px] text-[var(--text-muted)] truncate max-w-[90px]">
                 {user.is_guest ? "Guest" : user.display_name}
               </span>
             )}
+          </Link>
+          <Link
+            href="/settings"
+            className="flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-[var(--surface-2)]"
+          >
+            <Settings className="h-4 w-4 text-[var(--text-muted)]" />
+            <span>{t(lang, "settings")}</span>
           </Link>
         </div>
       </aside>

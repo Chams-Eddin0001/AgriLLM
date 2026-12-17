@@ -27,27 +27,11 @@ def submit_feedback(
     body: FeedbackRequest,
     user_id: str = Depends(get_current_user_id_optional),
 ):
+    from agrillm.webapi.store import save_feedback
+
     if body.rating not in (-1, 1):
         raise HTTPException(status_code=422, detail="rating must be -1 or 1")
-    now = datetime.now(timezone.utc).isoformat()
-    with get_conn() as conn:
-        existing = conn.execute(
-            "SELECT id FROM feedback WHERE user_id = ? AND message_id = ?",
-            (user_id, body.message_id),
-        ).fetchone()
-        if existing:
-            conn.execute(
-                "UPDATE feedback SET rating = ?, note = ?, created_at = ? WHERE id = ?",
-                (body.rating, body.note.strip(), now, existing["id"]),
-            )
-            fid = existing["id"]
-        else:
-            fid = str(uuid.uuid4())
-            conn.execute(
-                "INSERT INTO feedback (id, user_id, conversation_id, message_id, rating, note, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (fid, user_id, body.conversation_id, body.message_id, body.rating, body.note.strip(), now),
-            )
+    fid = save_feedback(user_id, body.conversation_id, body.message_id, body.rating, body.note)
     return {"id": fid, "rating": body.rating}
 
 

@@ -108,16 +108,12 @@ def extract_memory_proposals(user_text: str, existing_items: list[dict]) -> list
 
 
 def get_active_memory(user_id: str) -> tuple[bool, list[dict]]:
-    with get_conn() as conn:
-        u = conn.execute("SELECT memory_enabled FROM users WHERE id = ?", (user_id,)).fetchone()
-        enabled = bool(u["memory_enabled"]) if u else True
-        if not enabled:
-            return False, []
-        rows = conn.execute(
-            "SELECT id, category, key, value, updated_at FROM memory_items WHERE user_id = ? ORDER BY category ASC, updated_at DESC",
-            (user_id,),
-        ).fetchall()
-    return True, [dict(r) for r in rows]
+    from agrillm.webapi.store import list_memory_items
+
+    enabled, items = list_memory_items(user_id)
+    if not enabled:
+        return False, []
+    return True, items
 
 
 def format_memory_block(items: list[dict]) -> str:
@@ -141,14 +137,10 @@ class MemoryItemPatch(BaseModel):
 
 @router.get("/memory")
 def list_memory(user_id: str = Depends(get_current_user_id_optional)):
-    with get_conn() as conn:
-        u = conn.execute("SELECT memory_enabled FROM users WHERE id = ?", (user_id,)).fetchone()
-        enabled = bool(u["memory_enabled"]) if u else True
-        rows = conn.execute(
-            "SELECT id, category, key, value, created_at, updated_at FROM memory_items WHERE user_id = ? ORDER BY updated_at DESC",
-            (user_id,),
-        ).fetchall()
-    return {"memory_enabled": enabled, "items": [dict(r) for r in rows]}
+    from agrillm.webapi.store import list_memory_items
+
+    enabled, items = list_memory_items(user_id)
+    return {"memory_enabled": enabled, "items": items}
 
 
 @router.post("/memory")
@@ -156,6 +148,8 @@ def upsert_memory(
     body: MemoryItemIn,
     user_id: str = Depends(get_current_user_id_optional),
 ):
+    from agrillm.webapi.store import upsert_memory_item
+
     cat = body.category.strip().lower()
     if cat not in ALLOWED_CATEGORIES:
         raise HTTPException(status_code=422, detail=f"Invalid category. Allowed: {sorted(ALLOWED_CATEGORIES)}")
@@ -165,28 +159,9 @@ def upsert_memory(
             detail="Cannot store sensitive PII (passwords, ID numbers, phone numbers, or precise GPS coordinates) in memory.",
         )
 
-    now = _now_iso()
     key = body.key.strip()[:64]
     val = body.value.strip()[:300]
-    with get_conn() as conn:
-        existing = conn.execute(
-            "SELECT id FROM memory_items WHERE user_id = ? AND category = ? AND key = ?",
-            (user_id, cat, key),
-        ).fetchone()
-        if existing:
-            conn.execute(
-                "UPDATE memory_items SET value = ?, updated_at = ? WHERE id = ?",
-                (val, now, existing["id"]),
-            )
-            mid = existing["id"]
-        else:
-            mid = str(uuid.uuid4())
-            conn.execute(
-                "INSERT INTO memory_items (id, user_id, category, key, value, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (mid, user_id, cat, key, val, now, now),
-            )
-    return {"id": mid, "category": cat, "key": key, "value": val}
+    return upsert_memory_item(user_id, cat, key, val)
 
 
 @router.patch("/memory/{item_id}")
