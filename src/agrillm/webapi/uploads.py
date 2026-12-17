@@ -489,6 +489,12 @@ async def upload_document(
     display_name = _sanitize_display_name(file.filename, "document.pdf")
     kind = detect_doc_kind(raw, display_name, file.content_type, user_id)
     text = extract_text_isolated(raw, kind, user_id)
+    from agrillm.webapi.scope_guard import check_input_scope
+
+    doc_allowed, doc_reason = check_input_scope(text[:2500])
+    if not doc_allowed and doc_reason in ("harmful_dual_use", "jailbreak"):
+        raise _reject(user_id, f"Document rejected by scope/safety guard ({doc_reason}).", kind)
+
     chunks = chunk_text(text)
     if not chunks:
         raise _reject(user_id, "Could not extract readable text from document.", kind)

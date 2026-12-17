@@ -930,8 +930,8 @@ class Retriever:
             if scores[i] >= min_score
         ]
 
-    def is_off_topic(self, query: str, hits: list[dict]) -> bool:
-        if "[سياق موثق" in query or "agriconnect" in query.lower():
+    def is_off_topic(self, query: str, hits: list[dict], trusted_context: bool = False) -> bool:
+        if trusted_context:
             return False
         if hits and hits[0]["score"] >= 0.85:
             return False

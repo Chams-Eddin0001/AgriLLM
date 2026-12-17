@@ -244,27 +244,37 @@ def chat_sse(
             },
         )
 
+        # 0. Defense-in-depth Agriculture-Only Scope Guard (Layer 1 + Layer 2 follow-up)
+        from agrillm.webapi.scope_guard import check_input_scope, check_output_scope, get_refusal_message
+
+        retriever = getattr(gen, "retriever", None)
+        prev_user_msgs = [m.content for m in req.messages[:-1] if m.role == "user"]
+        previous_in_scope = bool(prev_user_msgs and check_input_scope(prev_user_msgs[-1], previous_in_scope=False, retriever=retriever)[0])
+        allowed, scope_reason = check_input_scope(last_user_msg, previous_in_scope=previous_in_scope, retriever=retriever)
+        if not allowed:
+            refusal = get_refusal_message(scope_reason, lang_eff)
+            step_ref = {"step": "guard", "detail": f"Blocked by agriculture-only scope guard ({scope_reason})."}
+            reasoning_steps.append(step_ref)
+            yield _sse_event("reasoning", step_ref)
+            yield _sse_event("token", {"text": refusal})
+            _save_assistant_message(
+                assistant_msg_id,
+                conv_id,
+                user_id,
+                refusal,
+                {"reasoning": reasoning_steps, "sources": {"rag": [], "web": [], "docs": []}},
+                rolling_summary,
+            )
+            yield _sse_event("done", {"message_id": assistant_msg_id, "title": conv_title, "stopped": False})
+            return
+
         # 1. Local RAG retrieval
         rag_hits: list[dict[str, Any]] = []
-        retriever = getattr(gen, "retriever", None)
         if retriever is not None:
             step = {"step": "retrieve", "detail": "Searching agricultural knowledge base (RAG)..."}
             reasoning_steps.append(step)
             yield _sse_event("reasoning", step)
             rag_hits = retriever.search(last_user_msg, k=3)
-            if retriever.is_off_topic(last_user_msg, rag_hits):
-                refusal = OFFTOPIC_REFUSAL.get(lang_eff, OFFTOPIC_REFUSAL["en"])
-                step_ref = {"step": "guard", "detail": "Off-topic query detected; returning domain boundary."}
-                reasoning_steps.append(step_ref)
-                yield _sse_event("reasoning", step_ref)
-                yield _sse_event("token", {"text": refusal})
-                _save_assistant_message(
-                    assistant_msg_id, conv_id, user_id, refusal,
-                    {"reasoning": reasoning_steps, "sources": {"rag": [], "web": [], "docs": []}},
-                    rolling_summary,
-                )
-                yield _sse_event("done", {"message_id": assistant_msg_id, "title": conv_title, "stopped": False})
-                return
 
         rag_snippets = [h["text"] for h in rag_hits]
         rag_sources = [
@@ -378,6 +388,12 @@ def chat_sse(
                 full_text_parts.append(err_msg)
 
         full_text = "".join(full_text_parts).strip()
+        full_text, was_replaced = check_output_scope(full_text, lang_eff)
+        if was_replaced:
+            step_out = {"step": "output_guard", "detail": "Output replaced by agriculture-only guardrail."}
+            reasoning_steps.append(step_out)
+            yield _sse_event("reasoning", step_out)
+            yield _sse_event("replace", {"text": full_text})
         unverified_claims: list[str] = []
         if web_sources:
             from agrillm.webapi.research import verify_claims_against_sources
