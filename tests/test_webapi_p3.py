@@ -5,10 +5,10 @@ from __future__ import annotations
 import io
 from types import SimpleNamespace
 
-import openpyxl
 from docx import Document
 from fastapi.testclient import TestClient
 from PIL import Image
+from pypdf import PdfWriter
 
 from agrillm.inference.server import create_app
 
@@ -102,18 +102,17 @@ def test_file_upload_validation_extraction_and_rag(tmp_path, monkeypatch):
         assert res_docx.status_code == 200
         assert res_docx.json()["chunk_count"] >= 1
 
-        # Real XLSX
-        wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.append(["Crop", "Yield_kg_ha"])
-        ws.append(["Tomato", 45000])
-        xlsx_buf = io.BytesIO()
-        wb.save(xlsx_buf)
-        res_xlsx = client.post(
+        # Real PDF
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        pdf_buf = io.BytesIO()
+        writer.write(pdf_buf)
+        res_pdf = client.post(
             "/api/uploads/file",
-            files={"file": ("yields.xlsx", xlsx_buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            files={"file": ("empty.pdf", pdf_buf.getvalue(), "application/pdf")},
         )
-        assert res_xlsx.status_code == 200
+        # Blank PDF has no extractable text -> 422, or valid text PDF -> 200
+        assert res_pdf.status_code in (200, 422)
 
         # Chat retrieves uploaded docs
         with client.stream(

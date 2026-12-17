@@ -1188,7 +1188,7 @@ export function ChatApp() {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".pdf,.docx,.txt,.csv,.xlsx"
+              accept=".pdf,.docx"
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -1225,7 +1225,7 @@ export function ChatApp() {
                 type="button"
                 disabled={uploading}
                 onClick={() => fileInputRef.current?.click()}
-                title="Attach PDF, DOCX, TXT, CSV, XLSX (max 10 MB)"
+                title="Attach PDF or DOCX (max 10 MB)"
                 className="rounded-lg p-2 text-[var(--text-muted)] hover:bg-[var(--surface-2)] disabled:opacity-40"
               >
                 <Paperclip className="h-4 w-4" />
