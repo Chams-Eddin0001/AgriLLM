@@ -80,6 +80,8 @@ export function ChatApp() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [feedbackMap, setFeedbackMap] = useState<Record<string, number>>({});
   const [attachedDocs, setAttachedDocs] = useState<{ id: string; filename: string; kind: string }[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<{ id: string; file: File }[]>([]);
+  const [pendingPhotos, setPendingPhotos] = useState<{ id: string; file: File; previewUrl: string }[]>([]);
   const [uploading, setUploading] = useState(false);
   const [recording, setRecording] = useState(false);
   const [useBrowserSpeech, setUseBrowserSpeech] = useState(false);
@@ -177,54 +179,66 @@ export function ChatApp() {
     }
   };
 
-  const handleUploadFile = async (file: File) => {
-    setUploading(true);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      if (activeConvId) fd.append("conversation_id", activeConvId);
-      const res = await apiFetch("/api/uploads/file", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.detail || "File upload failed");
-        return;
-      }
-      setAttachedDocs((p) => [...p, { id: data.document_id, filename: data.filename, kind: data.kind }]);
-    } finally {
-      setUploading(false);
-    }
+  const stageFile = (file: File) => {
+    setPendingFiles((p) => [...p, { id: `pf-${Date.now()}-${Math.random()}`, file }]);
   };
 
-  const handleUploadPhoto = async (file: File) => {
-    setUploading(true);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("lang", lang);
-      if (activeConvId) fd.append("conversation_id", activeConvId);
-      const res = await apiFetch("/api/uploads/photo", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.detail || "Photo diagnosis failed");
-        return;
-      }
-      const userMsg: ChatMessage = {
-        id: `u-photo-${Date.now()}`,
-        role: "user",
-        content: `📷 ${file.name || "Plant photo"}`,
-      };
-      const diagMsg: ChatMessage = {
-        id: `a-diag-${Date.now()}`,
-        role: "assistant",
-        content: data.diagnosis?.likely_disease
-          ? `**${data.diagnosis.likely_disease}** (${Math.round((data.diagnosis.confidence || 0) * 100)}%)`
-          : data.diagnosis?.disclaimer || "Photo analyzed.",
-        metadata: { diagnosis: data.diagnosis, attachment_id: data.attachment_id },
-      };
-      setMessages((prev) => [...prev, userMsg, diagMsg]);
-    } finally {
-      setUploading(false);
+  const stagePhoto = (file: File) => {
+    const previewUrl = URL.createObjectURL(file);
+    setPendingPhotos((p) => [...p, { id: `pp-${Date.now()}-${Math.random()}`, file, previewUrl }]);
+  };
+
+  const removePendingFile = (id: string) => {
+    setPendingFiles((p) => p.filter((f) => f.id !== id));
+  };
+
+  const removePendingPhoto = (id: string) => {
+    setPendingPhotos((p) => {
+      const target = p.find((x) => x.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return p.filter((x) => x.id !== id);
+    });
+  };
+
+  const uploadOneFile = async (file: File): Promise<boolean> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (activeConvId) fd.append("conversation_id", activeConvId);
+    const res = await apiFetch("/api/uploads/file", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.detail || "File upload failed");
+      return false;
     }
+    setAttachedDocs((p) => [...p, { id: data.document_id, filename: data.filename, kind: data.kind }]);
+    return true;
+  };
+
+  const uploadOnePhoto = async (file: File, caption: string) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("lang", lang);
+    if (activeConvId) fd.append("conversation_id", activeConvId);
+    const res = await apiFetch("/api/uploads/photo", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.detail || "Photo diagnosis failed");
+      return;
+    }
+    const userMsg: ChatMessage = {
+      id: `u-photo-${Date.now()}-${Math.random()}`,
+      role: "user",
+      content: caption ? `📷 ${file.name}\n${caption}` : `📷 ${file.name || "Plant photo"}`,
+    };
+    const diagMsg: ChatMessage = {
+      id: `a-diag-${Date.now()}-${Math.random()}`,
+      role: "assistant",
+      content: data.diagnosis?.likely_disease
+        ? `**${data.diagnosis.likely_disease}** (${Math.round((data.diagnosis.confidence || 0) * 100)}%)`
+        : data.diagnosis?.disclaimer || "Photo analyzed.",
+      metadata: { diagnosis: data.diagnosis, attachment_id: data.attachment_id },
+    };
+    setMessages((prev) => [...prev, userMsg, diagMsg]);
   };
 
   const removeAttachedDoc = async (docId: string) => {
@@ -568,16 +582,48 @@ export function ChatApp() {
     }
   };
 
-  const handleSend = () => {
+  const handleSend = async () => {
     const trimmed = input.trim();
-    if (!trimmed || streaming) return;
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
-      role: "user",
-      content: trimmed,
-    };
+    if ((!trimmed && pendingPhotos.length === 0 && pendingFiles.length === 0) || streaming || uploading) return;
+
+    const filesToUpload = [...pendingFiles];
+    const photosToUpload = [...pendingPhotos];
+    setPendingFiles([]);
+    setPendingPhotos([]);
     setInput("");
-    sendMessages([...messages, userMsg]);
+
+    if (filesToUpload.length > 0 || photosToUpload.length > 0) {
+      setUploading(true);
+      try {
+        for (const pf of filesToUpload) {
+          await uploadOneFile(pf.file);
+        }
+        for (let i = 0; i < photosToUpload.length; i++) {
+          const pp = photosToUpload[i];
+          await uploadOnePhoto(pp.file, i === 0 ? trimmed : "");
+          URL.revokeObjectURL(pp.previewUrl);
+        }
+      } finally {
+        setUploading(false);
+      }
+    }
+
+    if (trimmed && photosToUpload.length === 0) {
+      const userMsg: ChatMessage = {
+        id: `u-${Date.now()}`,
+        role: "user",
+        content: trimmed,
+      };
+      sendMessages([...messages, userMsg]);
+    } else if (!trimmed && filesToUpload.length > 0 && photosToUpload.length === 0) {
+      const names = filesToUpload.map((f) => f.file.name).join(", ");
+      const userMsg: ChatMessage = {
+        id: `u-${Date.now()}`,
+        role: "user",
+        content: `📄 ${names}`,
+      };
+      sendMessages([...messages, userMsg]);
+    }
   };
 
   const handleRegenerate = () => {
@@ -1167,8 +1213,46 @@ export function ChatApp() {
                 <span>{t(lang, "deepResearch")}</span>
               </button>
             </div>
-            {attachedDocs.length > 0 && (
-              <div className="mb-2 flex flex-wrap gap-1.5">
+            {(attachedDocs.length > 0 || pendingFiles.length > 0 || pendingPhotos.length > 0) && (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {pendingPhotos.map((pp) => (
+                  <div
+                    key={pp.id}
+                    className="relative inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent)] bg-[var(--surface-2)] p-1.5 text-xs"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={pp.previewUrl}
+                      alt={pp.file.name}
+                      className="h-10 w-10 rounded-lg object-cover"
+                    />
+                    <span className="max-w-[120px] truncate">{pp.file.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => removePendingPhoto(pp.id)}
+                      className="rounded-full p-0.5 hover:text-red-500"
+                      aria-label="Remove photo"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+                {pendingFiles.map((pf) => (
+                  <span
+                    key={pf.id}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)] bg-[var(--surface-2)] px-2.5 py-1 text-xs"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    <span className="max-w-[160px] truncate">{pf.file.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => removePendingFile(pf.id)}
+                      className="hover:text-red-500"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
                 {attachedDocs.map((d) => (
                   <span
                     key={d.id}
@@ -1195,7 +1279,7 @@ export function ChatApp() {
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) handleUploadFile(f);
+                if (f) stageFile(f);
                 e.target.value = "";
               }}
             />
@@ -1206,7 +1290,7 @@ export function ChatApp() {
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) handleUploadPhoto(f);
+                if (f) stagePhoto(f);
                 e.target.value = "";
               }}
             />
@@ -1218,7 +1302,7 @@ export function ChatApp() {
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) handleUploadPhoto(f);
+                if (f) stagePhoto(f);
                 e.target.value = "";
               }}
             />
@@ -1277,7 +1361,7 @@ export function ChatApp() {
                       const f = item.getAsFile();
                       if (f) {
                         e.preventDefault();
-                        handleUploadPhoto(f);
+                        stagePhoto(f);
                         break;
                       }
                     }
@@ -1307,7 +1391,7 @@ export function ChatApp() {
                 <button
                   type="button"
                   onClick={handleSend}
-                  disabled={!input.trim()}
+                  disabled={!input.trim() && pendingPhotos.length === 0 && pendingFiles.length === 0}
                   className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent)] px-3 py-2 text-xs font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-40"
                 >
                   <Send className="h-3.5 w-3.5" />
