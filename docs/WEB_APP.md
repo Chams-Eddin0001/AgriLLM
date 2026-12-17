@@ -75,6 +75,14 @@ The STT service lazy-loads the Whisper model on first request and automatically 
 
 ---
 
+## Related Documentation
+- **Supabase Setup (New Standalone Project)**: [docs/SUPABASE_SETUP.md](file:///home/kali/Desktop/projects/AgriLLM/docs/SUPABASE_SETUP.md)
+- **Agriculture-Only Scope Policy**: [docs/SCOPE.md](file:///home/kali/Desktop/projects/AgriLLM/docs/SCOPE.md)
+- **Plant-Vision Pipeline & Retraining**: [docs/VISION_PIPELINE.md](file:///home/kali/Desktop/projects/AgriLLM/docs/VISION_PIPELINE.md)
+
+## Optional Malware Scanning (ClamAV)
+Set `AGRILLM_CLAMAV_ENABLED=1` (with `AGRILLM_CLAMAV_HOST=127.0.0.1`, `AGRILLM_CLAMAV_PORT=3310`) and install `clamd` + `clamav-daemon` to scan every uploaded photo/PDF/DOCX before processing.
+
 ## Testing
 
 ```bash
