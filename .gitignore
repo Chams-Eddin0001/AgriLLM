@@ -7,9 +7,11 @@ __pycache__/
 dist/
 build/
 *.so
+.pytest_cache/
 
 # Virtual environment
 .venv/
+.venv-stt/
 venv/
 env/
 
@@ -37,6 +39,16 @@ logs/*
 !logs/.gitkeep
 *.tar.gz
 agrillm_colab_results*/
+_trash/
+*.log
+
+# Model weights & archives
+*.zip
+*.gguf
+*.pt
+*.onnx
+*.onnx.data
+*.safetensors
 
 # System
 .DS_Store

@@ -62,10 +62,12 @@ AgriLLM/
 │   ├── training/       # Training loop
 │   ├── data/           # Data pipeline
 │   ├── evaluation/     # Evaluation metrics
-│   └── inference/      # Text generation
-├── scripts/            # Utility scripts
-├── tests/              # Unit tests
-├── docs/               # Documentation
+│   ├── inference/      # Gemma 3 GGUF/LLM + RAG + vision diagnosis server
+│   └── webapi/         # Standalone web app routers (chat, auth, uploads, memory, research, market)
+├── web/                # Next.js 15 standalone chat UI
+├── scripts/            # Utility scripts (serve.sh, serve_web.sh, stt_service.py, RAG/SFT/vision)
+├── tests/              # Unit & integration tests
+├── docs/               # Documentation (see docs/WEB_APP.md)
 ├── requirements.txt
 └── README.md
 ```
@@ -116,4 +118,4 @@ See [LICENSE](LICENSE).
 
 ## Status
 
-🚧 Under active development — pipeline complete (data → tokenizer → train → eval → API); needs real data. See [docs/ROADMAP.md](docs/ROADMAP.md).
+✅ **Gemma 3 4B (GGUF) + RAG (`multilingual-e5-small`) + Plant-Disease Vision (ONNX + mmproj) + Standalone Web App** operational. See [docs/WEB_APP.md](docs/WEB_APP.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
