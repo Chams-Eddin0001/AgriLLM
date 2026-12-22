@@ -48,10 +48,11 @@ def export_verified_dataset(version: str, out_dir: str | Path = "data/vision_dat
     class_counts: Counter[str] = Counter()
     exported = 0
     for r in rows:
-        label = (r.get("user_label") or r.get("predicted_label") or "").strip()
+        # Use ONLY verified/corrected user_label; never fall back to unconfirmed predicted_label
+        label = (r.get("user_label") or "").strip()
         img_path = Path(r.get("image_path") or "")
         if not label or not img_path.exists():
-            # Honor deletion requests / missing files
+            # Honor deletion requests, missing files, and wrong predictions with no correction
             continue
         cls_dir = target_root / label
         cls_dir.mkdir(parents=True, exist_ok=True)

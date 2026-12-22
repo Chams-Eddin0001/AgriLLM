@@ -58,8 +58,8 @@ def test_parse_diagnose_json_low_confidence_forces_better_photo():
     assert "مهندس فلاحي" in out["disclaimer"]
 
 
-def test_parse_diagnose_json_low_confidence_with_damage_shows_diagnosis():
-    """Low confidence with damage signs → needs_better_photo=False, shows preliminary."""
+def test_parse_diagnose_json_low_confidence_with_damage_stays_uncertain():
+    """Low confidence with damage signs -> status stays uncertain (keyword heuristic cannot set preliminary)."""
     raw = json.dumps({
         "is_plant": True,
         "crop": "olive",
@@ -70,9 +70,10 @@ def test_parse_diagnose_json_low_confidence_with_damage_shows_diagnosis():
         "needs_better_photo": False,
     })
     out = _parse_diagnose_json(raw, "ar")
-    # "spots" triggers has_damage_signs → photo was readable → show diagnosis
-    assert out["needs_better_photo"] is False
-    assert out["diagnosis_status"] == "preliminary"
+    assert out["diagnosis_status"] == "uncertain"
+    assert out["likely_disease"] is None
+    assert out["needs_better_photo"] is True
+    assert out["engine"] == "vlm"
 
 
 def test_parse_diagnose_json_non_plant_clears_disease():
@@ -95,31 +96,43 @@ def test_parse_diagnose_json_non_plant_clears_disease():
     assert "ingénieur agronome" in out["disclaimer"].lower()
 
 
-def test_diagnose_endpoint_with_mock_generator(monkeypatch):
+def test_diagnose_endpoint_with_mock_generator(monkeypatch, tmp_path):
+    import io
+    import torch
+    import torch.nn as nn
+    from PIL import Image
+    from agrillm.inference.llm_backend import _run_classifier_diagnose
+    from agrillm.inference.vision_classifier import VisionClassifier
+
+    # Build a deterministic tiny classifier fixture
+    class BiasNet(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.pool = nn.AdaptiveAvgPool2d((1, 1))
+            self.fc = nn.Linear(3, 4)
+
+        def forward(self, x):
+            return self.fc(self.pool(x).flatten(1))
+
+    net = BiasNet()
+    with torch.no_grad():
+        net.fc.weight.zero_()
+        net.fc.bias.copy_(torch.tensor([6.0, 0.0, 0.0, 0.0]))  # Strongly predicts olive_knot
+    pt_path = tmp_path / "tiny.pt"
+    torch.jit.trace(net, torch.randn(1, 3, 224, 224)).save(str(pt_path))
+    clf = VisionClassifier(
+        pt_path,
+        {
+            "classes": ["olive_knot", "olive_peacock_spot", "olive_healthy", "unknown"],
+            "crop_map": {"olive_knot": "olive", "olive_peacock_spot": "olive", "olive_healthy": "olive", "unknown": "unknown"},
+            "temperature": 1.0,
+        },
+    )
+
+    monkeypatch.setenv("AGRILLM_DB_PATH", str(tmp_path / "diag.sqlite3"))
+    monkeypatch.setenv("AGRILLM_USER_DATA_DIR", str(tmp_path / "users"))
     app = create_app()
     with TestClient(app) as client:
-        # Simulate loaded vision generator
-        fake_gen = SimpleNamespace(
-            vision_enabled=True,
-            generate=lambda **kw: {
-                "text": "ok",
-                "prompt_tokens": 5,
-                "new_tokens": 2,
-                "stopped_by_eos": True,
-                "sources": [],
-            },
-            diagnose=lambda **kw: {
-                "is_plant": True,
-                "crop": kw.get("crop") or "olive",
-                "likely_disease": "Olive leaf spot",
-                "confidence": 0.82,
-                "symptoms": ["Circular dark spots"],
-                "cure": {"organic": ["Prune"], "chemical": ["Copper"], "prevention": ["Airflow"]},
-                "needs_better_photo": False,
-                "disclaimer": "Confirm with engineer",
-            },
-        )
-        # Inject into app state via route closure by monkeypatching lifespan? Simpler: test validation + 503 when not loaded
         res_health = client.get("/health")
         assert res_health.status_code == 200
         assert res_health.json()["vision_enabled"] is False
@@ -127,6 +140,39 @@ def test_diagnose_endpoint_with_mock_generator(monkeypatch):
         b64_png = base64.b64encode(TINY_PNG).decode("ascii")
         res_503 = client.post("/diagnose", json={"image_base64": b64_png, "lang": "fr"})
         assert res_503.status_code == 503
+
+        # Wire real VisionClassifier fixture into app.state.gen
+        app.state.gen = SimpleNamespace(
+            vision_enabled=True,
+            diagnose=lambda image_base64, mime_type="image/jpeg", crop=None, lang="ar": _run_classifier_diagnose(
+                clf, None, image_base64=image_base64, crop=crop, lang_eff=(lang or "en")
+            ),
+        )
+        buf = io.BytesIO()
+        Image.new("RGB", (64, 48), (40, 120, 40)).save(buf, format="JPEG")
+        jpg_bytes = buf.getvalue()
+        b64_jpg = base64.b64encode(jpg_bytes).decode("ascii")
+
+        # Supported crop -> /diagnose returns engine="classifier" and top_probabilities
+        res_ok = client.post("/diagnose", json={"image_base64": b64_jpg, "crop": "olive", "lang": "en"})
+        assert res_ok.status_code == 200
+        body = res_ok.json()
+        assert body["engine"] == "classifier"
+        assert body["diagnosis_status"] == "preliminary"
+        assert len(body["top_probabilities"]) == 3
+        assert body["top_probabilities"][0]["class_id"] == "olive_knot"
+
+        # Unsupported crop -> /api/uploads/photo returns explicit unsupported crop note
+        res_up = client.post(
+            "/api/uploads/photo",
+            files={"file": ("barley.jpg", jpg_bytes, "image/jpeg")},
+            data={"crop": "barley", "lang": "en"},
+        )
+        assert res_up.status_code == 200
+        diag = res_up.json()["diagnosis"]
+        assert diag["engine"] == "classifier"
+        assert diag["diagnosis_status"] == "uncertain"
+        assert "crop not supported by the photo classifier" in (diag.get("note") or "")
 
 
 def test_validate_image_base64_rejects_bad_format_and_size():
@@ -198,7 +244,8 @@ def test_disease_catalog_covers_multi_crop_and_specific_crop():
 
 
 def test_parse_diagnose_json_leaf_holes_never_marked_healthy():
-    """Reproduces the user's scenario: VLM returned holes + yellowing but raw status healthy/empty candidates."""
+    """Reproduces the user's scenario: VLM returned holes + yellowing but raw status healthy/empty candidates.
+    Safety guard downgrades healthy -> uncertain and adds only a 'possible' (low-likelihood) suggestion."""
     raw = json.dumps({
         "is_plant": True,
         "crop": None,
@@ -212,22 +259,20 @@ def test_parse_diagnose_json_leaf_holes_never_marked_healthy():
     })
     out = _parse_diagnose_json(raw, "ar")
 
-    # MUST NOT be healthy!
-    assert out["diagnosis_status"] != "healthy"
-    assert out["likely_disease"] is not None
+    # MUST NOT be healthy and MUST NOT promote to preliminary via heuristic!
+    assert out["diagnosis_status"] == "uncertain"
+    assert out["likely_disease"] is None
     # Healthy tag must be stripped when damage is present
     for s in out["visible_signs"]:
         assert "سليم" not in s and "healthy" not in s.lower()
     # Signs must be localized to Arabic
     assert any("ثقوب" in s for s in out["visible_signs"])
     assert any("اصفرار" in s for s in out["visible_signs"])
-    # Synthesized candidate for leaf chewing / holes
+    # Synthesized possible suggestion (low likelihood, no chemical sprays)
     assert len(out["candidates"]) >= 1
     assert out["candidates"][0]["disease_id"] == "leaf_chewing_pest"
-    assert "ثقوب" in out["candidates"][0]["display_name"]
-    # Organic cure must be populated
-    assert len(out["cure"]["organic"]) >= 1
-    assert any("نيم" in c or "اليرقات" in c or "Bt" in c for c in out["cure"]["organic"])
+    assert out["candidates"][0]["likelihood"] == "low"
+    assert out["cure"]["chemical"] == []
 
 
 def test_parse_diagnose_json_truly_healthy():
@@ -248,9 +293,8 @@ def test_parse_diagnose_json_truly_healthy():
     assert out["likely_disease"] is None
 
 
-def test_parse_diagnose_json_correct_diagnosis_not_flagged_unclear():
-    """When the VLM correctly identifies disease signs and candidates, needs_better_photo must be False
-    even if model confidence is moderate, so the farmer sees the actual diagnosis."""
+def test_parse_diagnose_json_respects_vlm_uncertain():
+    """When VLM explicitly returns diagnosis_status='uncertain', heuristic must NOT override it."""
     raw = json.dumps({
         "is_plant": True,
         "crop": "tomato",
@@ -270,47 +314,14 @@ def test_parse_diagnose_json_correct_diagnosis_not_flagged_unclear():
         },
     })
     out = _parse_diagnose_json(raw, "ar")
-    # Even though model said needs_better_photo and confidence is low,
-    # we have clear damage signs + real candidate → show the diagnosis
-    assert out["diagnosis_status"] == "preliminary"
-    assert out["needs_better_photo"] is False
-    assert out["likely_disease"] == "اللفحة المبكرة"
-    assert len(out["candidates"]) >= 1
-    assert out["cure"]["organic"]  # organic cure preserved
+    assert out["diagnosis_status"] == "uncertain"
+    assert out["likely_disease"] is None
+    assert out["cure"]["chemical"] == []
+    assert out["needs_better_photo"] is True
 
 
-def test_parse_diagnose_json_tuber_brown_damage_not_unclear():
-    """Reproduces user's exact scenario: clear photo of tuber with dark brown irregular damage.
-    VLM describes signs correctly but returns empty candidates and low confidence.
-    Must NOT say 'photo unclear' — must show damage with a preliminary or uncertain diagnosis."""
-    raw = json.dumps({
-        "is_plant": True,
-        "crop": None,
-        "visible_signs": ["tuber", "brown", "irregular", "dark brown", "dark brown edges", "بقع بنية نخرية", "irregular", "dark brown"],
-        "candidates": [],
-        "diagnosis_status": "uncertain",
-        "likely_disease": None,
-        "confidence": 0.35,
-        "needs_better_photo": True,
-        "symptoms": ["tuber", "brown", "irregular", "dark brown"],
-        "cure": {"organic": [], "chemical": [], "prevention": []},
-    })
-    out = _parse_diagnose_json(raw, "ar")
-    # The photo was clear — the VLM described damage signs!
-    assert out["needs_better_photo"] is False, "Must not say photo unclear when damage signs are described"
-    assert out["diagnosis_status"] == "preliminary"
-    assert out["likely_disease"] is not None
-    assert len(out["candidates"]) >= 1
-    # Visible signs must be translated to Arabic
-    for s in out["visible_signs"]:
-        assert s == s  # just ensure non-empty
-    # Signs like "tuber", "brown", "irregular" should be localized
-    all_signs = " ".join(out["visible_signs"])
-    assert "درنة" in all_signs or "بني" in all_signs or "بقع" in all_signs
-
-
-def test_parse_diagnose_json_matches_specific_disease_by_markers():
-    """When VLM describes signs without naming candidates, compare against catalog markers."""
+def test_parse_diagnose_json_marker_suggestions_keep_uncertain():
+    """When VLM says uncertain with empty candidates, marker match adds possible suggestions only."""
     raw = json.dumps({
         "is_plant": True,
         "crop": "olive",
@@ -323,49 +334,18 @@ def test_parse_diagnose_json_matches_specific_disease_by_markers():
         "cure": {"organic": [], "chemical": [], "prevention": []},
     })
     out = _parse_diagnose_json(raw, "ar")
-    assert out["diagnosis_status"] == "preliminary"
+    assert out["diagnosis_status"] == "uncertain"
+    assert out["likely_disease"] is None
     assert out["candidates"][0]["disease_id"] == "olive_peacock_spot"
-    assert "عين الطاووس" in out["likely_disease"]
-    assert len(out["cure"]["organic"]) >= 1
-    assert len(out["cure"]["prevention"]) >= 1
+    assert out["candidates"][0]["likelihood"] == "low"
+    assert out["cure"]["chemical"] == []
 
 
-def test_parse_diagnose_json_matches_two_similar_diseases_with_cures():
-    """When markers are similar for two diseases, propose both and provide treatment for each."""
-    raw = json.dumps({
-        "is_plant": True,
-        "crop": "tomato",
-        "visible_signs": ["dark spots", "leaves", "brown"],
-        "candidates": [],
-        "diagnosis_status": "uncertain",
-        "likely_disease": None,
-        "confidence": 0.52,
-        "symptoms": ["dark spots on leaves"],
-        "cure": {"organic": [], "chemical": [], "prevention": []},
-    })
-    out = _parse_diagnose_json(raw, "ar")
+def test_parse_diagnose_json_repairs_truncated_json():
+    """Truncated JSON output from VLM should be repaired cleanly without crashing."""
+    truncated = '{"is_plant": true, "crop": "olive", "diagnosis_status": "preliminary", "likely_disease": "Peacock spot", "confidence": 0.82, "visible_signs": ["dark spots", "yellow halo"], "candidates": [{"disease_id": "olive_peacock_spot", "display_name": "Peacock spot", "likelihood": "high", "matching_signs": "spots"}], "symptoms": ["spots"], "cure": {"organic": ["Prune"], "chemical": ['
+    out = _parse_diagnose_json(truncated, "en")
+    assert out["is_plant"] is True
     assert out["diagnosis_status"] == "preliminary"
-    assert len(out["candidates"]) == 2
-    assert " أو " in out["likely_disease"]
-    assert len(out["cure"]["organic"]) >= 2
-
-
-def test_parse_diagnose_json_incurable_viral_disease_consults_engineer():
-    """Viral/incurable diseases must explicitly tell the farmer there is no cure and to consult an engineer."""
-    raw = json.dumps({
-        "is_plant": True,
-        "crop": "tomato",
-        "visible_signs": ["upward curling", "yellowing", "stunted small top leaves"],
-        "candidates": [],
-        "diagnosis_status": "uncertain",
-        "likely_disease": None,
-        "confidence": 0.6,
-        "symptoms": ["curled yellow top leaves"],
-        "cure": {"organic": [], "chemical": [], "prevention": []},
-    })
-    out = _parse_diagnose_json(raw, "ar")
-    assert out["diagnosis_status"] == "preliminary"
-    assert out["candidates"][0]["disease_id"] == "tomato_tylcv"
-    combined_cure = " ".join(out["cure"]["organic"] + out["cure"]["prevention"])
-    assert "لا يوجد علاج" in combined_cure
-    assert "مهندس فلاحي" in combined_cure
+    assert out["likely_disease"] == "Peacock spot"
+    assert out["engine"] == "vlm"

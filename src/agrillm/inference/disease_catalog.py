@@ -15,6 +15,7 @@ CROP_DISEASES: dict[str, list[tuple[str, str, str, str, str]]] = {
     "olive": [
         ("olive_knot", "سل الزيتون", "Tuberculose de l'olivier", "Olive knot (Pseudomonas savastanoi)", "rough woody galls/tumors/knots on trunk, branches, or twigs"),
         ("olive_peacock_spot", "عين الطاووس", "Œil de paon", "Olive peacock spot (Spilocaea oleagina)", "circular dark/brown spots with yellow halo on upper leaf surface"),
+        ("olive_aculus_olearius", "حلم براعم وأوراق الزيتون (أكولوس)", "Acariose de l'olivier (Aculus olearius)", "Olive leaf & bud mite (Aculus olearius)", "leaf curling/distortion, silvery-bronze russeting on undersides, stunted shoots"),
         ("olive_verticillium_wilt", "ذبول الفرتيسيليوم", "Verticilliose", "Verticillium wilt", "sudden branch dieback, rolled dry leaves, no woody bark galls"),
         ("olive_bark_canker", "تقرح لحاء الزيتون", "Chancre de l'écorce", "Bark canker", "sunken cracked bark lesions, necrosis, or oozing without rounded woody galls"),
         ("olive_sooty_mold", "العفن الهبابي (الفوماجين)", "Fumagine", "Sooty mold", "black powdery/sooty coating on leaves and twigs"),
@@ -25,6 +26,9 @@ CROP_DISEASES: dict[str, list[tuple[str, str, str, str, str]]] = {
         ("tomato_early_blight", "اللفحة المبكرة", "Alternariose", "Early blight", "brown concentric target-ring spots on older lower leaves"),
         ("tomato_late_blight", "اللفحة المتأخرة (الميلديو)", "Mildiou", "Late blight (Phytophthora)", "water-soaked dark/greasy blotches on leaves/stems/fruit, white mold underneath"),
         ("tomato_tylcv", "تجعد واصفرار الأوراق الفيروسي", "TYLCV (enroulement)", "Tomato yellow leaf curl virus", "upward curling, yellowing, stunted small top leaves"),
+        ("tomato_mosaic_virus", "فيروس موزاييك الطماطم (ToMV)", "Virus de la mosaïque de la tomate (ToMV)", "Tomato mosaic virus (ToMV)", "light and dark green mottling/mosaic on leaves with fern-like distortion"),
+        ("tomato_leaf_mold", "عفن أوراق الطماطم", "Cladosporiose de la tomate", "Tomato leaf mold (Passalora fulva)", "pale yellow spots on upper leaf with olive-brown velvety mold underneath"),
+        ("tomato_target_spot", "التبقع الحلقي (تارغت سبوت)", "Tache cible de la tomate", "Tomato target spot (Corynespora)", "small necrotic spots expanding into concentric dark-brown target rings with yellow halo"),
         ("tomato_tuta_absoluta", "حافرة أنفاق الطماطم (التوتا)", "Tuta absoluta", "Tuta absoluta leafminer", "irregular transparent blotch mines inside leaves and pinholes in fruit"),
         ("tomato_blossom_end_rot", "عفن الطرف الزهري", "Nécrose apicale", "Blossom-end rot", "dark sunken leathery patch at the bottom of the tomato fruit"),
         ("tomato_septoria", "تبقع الأوراق السبتوري", "Septoriose de la tomate", "Septoria leaf spot", "small circular grey spots with dark borders and tiny black specks on leaves"),
@@ -52,6 +56,16 @@ CROP_DISEASES: dict[str, list[tuple[str, str, str, str, str]]] = {
         ("citrus_gummosis", "التصمغ (الغموز)", "Gommose", "Phytophthora gummosis", "amber/brown gum exudate oozing from cracked trunk bark"),
         ("citrus_canker", "تقرح القوارص البكتيري", "Chancre bactérien des agrumes", "Citrus canker", "raised corky circular pustules with oily yellow halos on leaves and fruit"),
         ("citrus_black_spot", "التبقع الأسود", "Tache noire des agrumes", "Citrus black spot", "circular sunken dark red/brown lesions with black borders on fruit rind"),
+        ("citrus_greening_hlb", "اخضرار القوارص (HLB)", "Huanglongbing (verdissement des agrumes)", "Citrus greening (HLB)", "asymmetrical blotchy yellow mottling across leaf veins and lopsided bitter fruit"),
+        ("citrus_melanose", "ميلانوز القوارص", "Mélanose des agrumes", "Citrus melanose", "tiny dark brown raised pinpoint spots giving a sandpaper texture on leaves/fruit"),
+        ("citrus_anthracnose", "أنثراكنوز القوارص", "Anthracnose des agrumes", "Citrus anthracnose", "brown-black necrotic blotches on leaves and twig dieback"),
+        ("citrus_bacterial_blight", "اللفحة البكتيرية للقوارص", "Brûlure bactérienne des agrumes", "Citrus bacterial blight", "water-soaked dark spots and necrosis along leaf margins"),
+        ("citrus_mite", "حلم القوارص", "Acarien des agrumes", "Citrus mite", "silvery or bronzed stippling and distortion on leaves"),
+        ("citrus_spider_mite", "العنكبوت الأحمر على القوارص", "Tétranyque des agrumes", "Citrus spider mite", "fine yellow stippling, bronzing, and webbing on leaves"),
+        ("citrus_curl_leaf", "تجعد أوراق القوارص", "Enroulement foliaire des agrumes", "Citrus leaf curl", "curled/cupped distorted young leaves often linked to sap-sucking pests or stress"),
+        ("citrus_curl_virus", "فيروس تجعد أوراق القوارص", "Virus d'enroulement des agrumes", "Citrus curl virus", "severe upward/downward leaf curling with chlorotic mosaic"),
+        ("citrus_nutrient_deficiency", "نقص العناصر الغذائية في القوارص", "Carence nutritionnelle des agrumes", "Citrus nutrient deficiency", "interveinal chlorosis or uniform yellowing without necrotic pustules"),
+        ("citrus_dry_leaf", "جفاف أوراق القوارص", "Dessèchement foliaire des agrumes", "Citrus dry leaf", "parched brittle brown/tan leaf margins and dried lamina"),
         ("citrus_tristeza_chlorosis", "اصفرار / تريستيزا", "Tristeza / Chlorose", "Citrus tristeza or chlorosis", "interveinal leaf yellowing, chlorosis, and twig dieback"),
     ],
     "date": [
@@ -60,13 +74,17 @@ CROP_DISEASES: dict[str, list[tuple[str, str, str, str, str]]] = {
         ("date_rpw", "سوسة النخيل الحمراء", "Charançon rouge", "Red palm weevil damage", "wilting crown, chewed fibers, oozing fermented sap at trunk base"),
         ("date_graphiola", "التبقع الغرافيولي", "Faux charbon", "Graphiola leaf spot", "tiny dark pustules with yellow spores on older pinnae"),
         ("date_khamedj", "خامج الطلع (تعفن العراجين)", "Khamedj", "Inflorescence rot (Khamedj)", "brown rusty rotting patches on spathes and flower clusters"),
+        ("date_palm_white_scale", "القشرة البيضاء للنخيل (البارلاتوريا)", "Cochenille blanche du palmier dattier", "Date palm white scale (Parlatoria blanchardi)", "dense white-grey crusty scale insects encrusting fronds and pinnae"),
+        ("date_palm_brown_spots", "تبقع السعف البني", "Taches brunes du palmier dattier", "Date palm brown leaf spots", "scattered dark brown necrotic spots or streaks on palm leaflets"),
     ],
     "wheat": [
         ("wheat_yellow_rust", "الصدأ الأصفر (المخطط)", "Rouille jaune (striée)", "Stripe / Yellow rust", "yellow-orange pustules arranged in parallel stripes along leaf veins"),
         ("wheat_leaf_rust", "الصدأ البرتقالي (صدأ الأوراق)", "Rouille brune", "Leaf rust", "scattered small orange-brown pustules on upper leaf surface"),
+        ("wheat_brown_rust", "الصدأ البني للقمح", "Rouille brune du blé", "Wheat brown rust", "scattered reddish-brown pustules on upper leaf surface"),
         ("wheat_septoria", "تبقع السبتوريا", "Septoriose", "Septoria leaf blotch", "tan elongated blotches speckled with tiny black fruiting dots"),
         ("wheat_smut", "التفحم السائب", "Charbon nu", "Loose smut", "ear/head replaced by black powdery spore mass"),
         ("wheat_powdery_mildew", "البياض الدقيقي للقمح", "Oïdium du blé", "Wheat powdery mildew", "white-grey powdery patches covering leaves and sheaths"),
+        ("wheat_mildew", "البياض الدقيقي للقمح", "Oïdium du blé", "Wheat powdery mildew", "white-grey powdery patches covering leaves and sheaths"),
         ("wheat_fusarium_head_blight", "لفحة السنابل الفيوزارية", "Fusariose de l'épi", "Fusarium head blight", "bleached prematurely white spikelets with pink/salmon spore paste"),
     ],
     "barley": [
@@ -80,6 +98,7 @@ CROP_DISEASES: dict[str, list[tuple[str, str, str, str, str]]] = {
         ("grape_powdery_mildew", "البياض الدقيقي (الأوديوم)", "Oïdium de la vigne", "Grape powdery mildew", "powdery white-grey coating on leaves and berries with split fruit"),
         ("grape_black_rot", "العفن الأسود", "Black rot de la vigne", "Grape black rot", "circular reddish-brown leaf spots and shriveled black mummified berries"),
         ("grape_esca", "مرض الإسكا", "Esca de la vigne", "Esca (tiger stripe)", "tiger-stripe leaf yellowing/browning between veins with apoplexy dieback"),
+        ("grape_leaf_blight", "لفحة أوراق العنب (إيزاريوبسيس)", "Brûlure des feuilles de la vigne (Isariopsis)", "Grape leaf blight (Isariopsis leaf spot)", "irregular dark red-brown blotches coalescing on mature grape leaves"),
     ],
     "almond": [
         ("almond_monilia", "المونيليا (تعفن الأزهار والثمار)", "Moniliose de l'amandier", "Almond monilia / blossom blight", "wilting withered brown flowers and gum exudate on young twigs"),
@@ -89,12 +108,15 @@ CROP_DISEASES: dict[str, list[tuple[str, str, str, str, str]]] = {
     ],
     "apple": [
         ("apple_scab", "جرب التفاح", "Tavelure du pommier", "Apple scab", "olive-brown velvety spots on leaves and corky scabs on fruit"),
+        ("apple_black_rot", "العفن الأسود للتفاح (بقعة عين الضفدع)", "Pourriture noire du pommier (Black rot)", "Apple black rot (Frogeye leaf spot)", "circular purple-bordered brown leaf spots (frogeye) and firm black fruit rot"),
+        ("apple_cedar_rust", "صدأ التفاح والأرز", "Rouille grillagée / du cèdre du pommier", "Cedar apple rust", "bright yellow-orange leaf spots with tiny black dots and spore tubes underneath"),
         ("apple_powdery_mildew", "البياض الدقيقي", "Oïdium", "Powdery mildew", "white powdery coating on shoots and curled young leaves"),
         ("apple_fire_blight", "اللفحة النارية", "Feu bactérien", "Fire blight", "blackened shepherd's-crook shoots looking scorched by fire"),
     ],
     "peach": [
         ("peach_leaf_curl", "تجعد أوراق الخوخ", "Cloque du pêcher", "Peach leaf curl", "thickened puckered curled reddish/yellowish leaves"),
         ("peach_brown_rot", "التعفن البني (المونيليا)", "Moniliose", "Brown rot", "soft brown rot on fruit with tan/grey concentric spore tufts"),
+        ("peach_bacterial_spot", "التبقع البكتيري للخوخ", "Tache bactérienne du pêcher", "Peach bacterial spot (Xanthomonas)", "small angular water-soaked/purple-brown leaf spots often dropping out and pitted fruit lesions"),
         ("peach_shot_hole", "التثقب (الغربالية)", "Criblure", "Shot-hole disease", "small round necrotic spots dropping out to leave holes"),
     ],
     "apricot": [
@@ -212,9 +234,12 @@ def format_catalog_for_prompt(crop: Optional[str], lang: str) -> str:
 # Viral, viroid, or systemic vascular diseases with no direct curative spray
 _INCURABLE_DISEASE_IDS: set[str] = {
     "tomato_tylcv",
+    "tomato_mosaic_virus",
     "potato_virus_y",
     "pepper_mosaic_virus",
     "citrus_tristeza_chlorosis",
+    "citrus_greening_hlb",
+    "citrus_curl_virus",
     "date_bayoud",
     "olive_verticillium_wilt",
     "fig_mosaic",
@@ -224,6 +249,36 @@ _INCURABLE_DISEASE_IDS: set[str] = {
     "watermelon_fusarium",
     "grape_esca",
 }
+
+# Newly added v3 catalog entries flagged for agronomist verification (review_required: true)
+REVIEW_REQUIRED_DISEASES: set[str] = {
+    "olive_aculus_olearius",
+    "tomato_mosaic_virus",
+    "tomato_leaf_mold",
+    "tomato_target_spot",
+    "citrus_greening_hlb",
+    "citrus_melanose",
+    "citrus_anthracnose",
+    "citrus_bacterial_blight",
+    "citrus_mite",
+    "citrus_spider_mite",
+    "citrus_curl_leaf",
+    "citrus_curl_virus",
+    "citrus_nutrient_deficiency",
+    "citrus_dry_leaf",
+    "date_palm_white_scale",
+    "date_palm_brown_spots",
+    "wheat_brown_rust",
+    "wheat_mildew",
+    "grape_leaf_blight",
+    "apple_black_rot",
+    "apple_cedar_rust",
+    "peach_bacterial_spot",
+}
+
+
+def is_review_required(disease_id: str) -> bool:
+    return disease_id in REVIEW_REQUIRED_DISEASES
 
 # Multilingual symptom/marker synonyms -> canonical English visual_cues tokens
 _MARKER_SYNONYMS: dict[str, tuple[str, ...]] = {
@@ -438,7 +493,7 @@ def get_disease_cures(
             "prevention": [f"{prefix}Control insect vectors early and plant certified resistant varieties after consulting an agricultural engineer."],
         }
 
-    if any(k in did for k in ("pest", "mite", "leafminer", "tuta", "fly", "rpw")):
+    if any(k in did for k in ("pest", "mite", "leafminer", "tuta", "fly", "rpw", "aculus", "white_scale")):
         if lang == "ar":
             return {
                 "organic": [f"{prefix}الرش بزيت النيم أو صابون البوتاسيوم الزراعي عند الغروب، أو استخدام بكتيريا Bt ضد اليرقات."],
@@ -474,6 +529,25 @@ def get_disease_cures(
             "organic": [f"{prefix}Prune and burn infected parts away from the field, disinfect tools, and apply preventive copper spray after consulting an agricultural engineer."],
             "chemical": [f"{prefix}Consult an agricultural engineer to confirm the appropriate copper or bactericide schedule."],
             "prevention": [f"{prefix}Avoid pruning wounds during wet weather, avoid overhead irrigation, and improve soil drainage."],
+        }
+
+    if did in ("citrus_nutrient_deficiency", "citrus_dry_leaf", "citrus_curl_leaf"):
+        if lang == "ar":
+            return {
+                "organic": [f"{prefix}فحص رطوبة التربة والتهوية والبحث عن حشرات ماصة (من أو أكاروس) قبل أي تدخل، وتحسين المادة العضوية."],
+                "chemical": [f"{prefix}استشر مهندساً فلاحياً لإجراء تحليل أوراق/تربة قبل إضافة أي سماد أو مبيد."],
+                "prevention": [f"{prefix}انتظام الري وتجنب الإجهاد المائي والتسميد المتوازن."],
+            }
+        if lang == "fr":
+            return {
+                "organic": [f"{prefix}Vérifier l'humidité du sol, l'absence de ravageurs piqueurs-suceurs et enrichir en matière organique."],
+                "chemical": [f"{prefix}Consultez un ingénieur agronome pour un diagnostic foliaire/sol avant tout apport."],
+                "prevention": [f"{prefix}Maintenir une irrigation régulière et une fertilisation équilibrée."],
+            }
+        return {
+            "organic": [f"{prefix}Check soil moisture and inspect undersides for sap-sucking pests before intervening; support soil organic matter."],
+            "chemical": [f"{prefix}Consult an agricultural engineer for leaf/soil diagnostics before applying fertilizers or sprays."],
+            "prevention": [f"{prefix}Maintain regular irrigation and balanced crop nutrition."],
         }
 
     # Default: fungal foliar / fruit / rust / mildew diseases

@@ -1,0 +1,284 @@
+# Canonical Label Mapping for AgriLLM Vision Dataset v3
+# Format:
+#   datasets: list of dataset sources (relative to `new files/` unless `absolute_to_repo: true`)
+#   Never merge two distinct diseases into one class.
+#   Reuses existing IDs from disease_catalog.py / vision_classifier_classes.json ONLY when identical.
+
+version: v3
+target_max_side: 512
+plantvillage_cap_per_class: 300
+
+crop_map:
+  apple_black_rot: apple
+  apple_cedar_rust: apple
+  apple_healthy: apple
+  apple_scab: apple
+  citrus_anthracnose: orange
+  citrus_bacterial_blight: orange
+  citrus_black_spot: orange
+  citrus_canker: orange
+  citrus_curl_leaf: orange
+  citrus_curl_virus: orange
+  citrus_dry_leaf: orange
+  citrus_greening_hlb: orange
+  citrus_healthy: orange
+  citrus_melanose: orange
+  citrus_mite: orange
+  citrus_nutrient_deficiency: orange
+  citrus_sooty_mold: orange
+  citrus_spider_mite: orange
+  cucurbit_powdery_mildew: zucchini
+  date_palm_brown_spots: date
+  date_palm_healthy: date
+  date_palm_white_scale: date
+  grape_black_rot: grape
+  grape_esca: grape
+  grape_healthy: grape
+  grape_leaf_blight: grape
+  olive_aculus_olearius: olive
+  olive_healthy: olive
+  olive_knot: olive
+  olive_peacock_spot: olive
+  peach_bacterial_spot: peach
+  peach_healthy: peach
+  pepper_bacterial_spot: pepper
+  pepper_healthy: pepper
+  potato_early_blight: potato
+  potato_healthy: potato
+  potato_late_blight: potato
+  tomato_bacterial_spot: tomato
+  tomato_early_blight: tomato
+  tomato_healthy: tomato
+  tomato_late_blight: tomato
+  tomato_leaf_mold: tomato
+  tomato_mosaic_virus: tomato
+  tomato_septoria: tomato
+  tomato_spider_mites: tomato
+  tomato_target_spot: tomato
+  tomato_tylcv: tomato
+  unknown: unknown
+  wheat_brown_rust: wheat
+  wheat_healthy: wheat
+  wheat_mildew: wheat
+  wheat_septoria: wheat
+  wheat_yellow_rust: wheat
+
+datasets:
+  - name: plantdoc_archive14
+    root: archive(14)
+    domain: field
+    priority: 1
+    classes:
+      Apple_Scab_Leaf: apple_scab
+      Apple_leaf: apple_healthy
+      Apple_rust_leaf: apple_cedar_rust
+      Bell_pepper_leaf: pepper_healthy
+      Bell_pepper_leaf_spot: pepper_bacterial_spot
+      Blueberry_leaf: unknown
+      Cherry_leaf: unknown
+      Corn_Gray_leaf_spot: EXCLUDE
+      Corn_leaf_blight: EXCLUDE
+      Corn_rust_leaf: EXCLUDE
+      Peach_leaf: peach_healthy
+      Potato_leaf_early_blight: potato_early_blight
+      Potato_leaf_late_blight: potato_late_blight
+      Raspberry_leaf: unknown
+      Soyabean_leaf: unknown
+      Squash_Powdery_mildew_leaf: cucurbit_powdery_mildew
+      Strawberry_leaf: unknown
+      Tomato_Early_blight_leaf: tomato_early_blight
+      Tomato_Septoria_leaf_spot: tomato_septoria
+      Tomato_leaf: tomato_healthy
+      Tomato_leaf_bacterial_spot: tomato_bacterial_spot
+      Tomato_leaf_late_blight: tomato_late_blight
+      Tomato_leaf_mosaic_virus: tomato_mosaic_virus
+      Tomato_leaf_yellow_virus: tomato_tylcv
+      Tomato_mold_leaf: tomato_leaf_mold
+      Tomato_two_spotted_spider_mites_leaf: tomato_spider_mites
+      grape_leaf: grape_healthy
+      grape_leaf_black_rot: grape_black_rot
+
+  - name: plantdoc_archive13
+    root: archive(13)
+    domain: field
+    priority: 2
+    classes:
+      "Apple Scab Leaf": apple_scab
+      "Apple leaf": apple_healthy
+      "Apple rust leaf": apple_cedar_rust
+      "Bell_pepper leaf": pepper_healthy
+      "Bell_pepper leaf spot": pepper_bacterial_spot
+      "Blueberry leaf": unknown
+      "Cherry leaf": unknown
+      "Corn Gray leaf spot": EXCLUDE
+      "Corn leaf blight": EXCLUDE
+      "Corn rust leaf": EXCLUDE
+      "Peach leaf": peach_healthy
+      "Potato leaf early blight": potato_early_blight
+      "Potato leaf late blight": potato_late_blight
+      "Raspberry leaf": unknown
+      "Soyabean leaf": unknown
+      "Squash Powdery mildew leaf": cucurbit_powdery_mildew
+      "Strawberry leaf": unknown
+      "Tomato Early blight leaf": tomato_early_blight
+      "Tomato Septoria leaf spot": tomato_septoria
+      "Tomato leaf": tomato_healthy
+      "Tomato leaf bacterial spot": tomato_bacterial_spot
+      "Tomato leaf late blight": tomato_late_blight
+      "Tomato leaf mosaic virus": tomato_mosaic_virus
+      "Tomato leaf yellow virus": tomato_tylcv
+      "Tomato mold leaf": tomato_leaf_mold
+      "Tomato two spotted spider mites leaf": tomato_spider_mites
+      "grape leaf": grape_healthy
+      "grape leaf black rot": grape_black_rot
+
+  - name: olive_roboflow
+    root: archive(3)
+    domain: field
+    priority: 1
+    strip_roboflow_suffix: true
+    classes:
+      "Aculus olearius": olive_aculus_olearius
+      "healthy": olive_healthy
+      "knot disease": olive_knot
+      "olive peacock spot": olive_peacock_spot
+
+  - name: olive_dataset
+    root: dataset
+    domain: field
+    priority: 2
+    classes:
+      "aculus_olearius": olive_aculus_olearius
+      "Healthy": olive_healthy
+      "olive_peacock_spot": olive_peacock_spot
+
+  - name: citrus_pathology14
+    root: archive(8)/CitrusLeafPathology-14/CitrusLeafPathology-14
+    domain: field
+    priority: 1
+    classes:
+      "Anthracnose": citrus_anthracnose
+      "Bacterial Blight": citrus_bacterial_blight
+      "Black Spot": citrus_black_spot
+      "Citrus Canker": citrus_canker
+      "Citrus Mite": citrus_mite
+      "Curl Leaf": citrus_curl_leaf
+      "Curl Virus": citrus_curl_virus
+      "Deficiency Leaf": citrus_nutrient_deficiency
+      "Dry leaf": citrus_dry_leaf
+      "Greening": citrus_greening_hlb
+      "Healthy": citrus_healthy
+      "Melanose": citrus_melanose
+      "Sooty Mould": citrus_sooty_mold
+      "Spider Mite": citrus_spider_mite
+
+  - name: citrus_leaf_disease_image
+    root: "Citrus Leaf Disease Image"
+    domain: field
+    priority: 2
+    classes:
+      "Black spot": citrus_black_spot
+      "Canker": citrus_canker
+      "Greening": citrus_greening_hlb
+      "Healthy": citrus_healthy
+      "Melanose": citrus_melanose
+
+  - name: citrus_orange_originals
+    root: train
+    domain: field
+    priority: 3
+    include_only_prefixes: ["IMG_"]
+    classes:
+      "Citrus_Canker_Diseases_Leaf_Orange": citrus_canker
+      "Young_Healthy_Leaf_Orange": citrus_healthy
+      "Citrus_Nutrient_Deficiency_Yellow_Leaf_Orange": EXCLUDE
+      "Healthy_Leaf_Orange": EXCLUDE
+      "Multiple_Diseases_Leaf_Orange": EXCLUDE
+
+  - name: wheat_disease_dataset
+    root: "Wheat Disease Dataset"
+    domain: field
+    priority: 1
+    classes:
+      "BrownRust": wheat_brown_rust
+      "Healthy": wheat_healthy
+      "Mildew": wheat_mildew
+      "Septoria": wheat_septoria
+      "YellowRust": wheat_yellow_rust
+
+  - name: date_palm_archive11
+    root: "archive(11)/Date Palm data"
+    domain: field
+    priority: 1
+    classes:
+      "brown spots": date_palm_brown_spots
+      "healthy": date_palm_healthy
+      "white scale": date_palm_white_scale
+
+  - name: date_palm_leaves_dataset
+    root: "palm/Palm Leaves Dataset"
+    domain: field
+    priority: 2
+    classes:
+      "Healthy": date_palm_healthy
+      "Bug": EXCLUDE    # Ambiguous Dubas/insect class without clean catalog match
+      "Dubas": EXCLUDE  # Files named Mixed(...) — ambiguous mixed symptoms
+      "Honey": EXCLUDE  # Ambiguous honeydew/sooty stage
+
+  - name: plantvillage_color
+    root: "PlantVillage-Dataset-master/raw/color"
+    domain: lab
+    priority: 4
+    cap_per_class: 300
+    leaf_map: "PlantVillage-Dataset-master/leaf_grouping/leaf-map.json"
+    classes:
+      "Apple___Apple_scab": apple_scab
+      "Apple___Black_rot": apple_black_rot
+      "Apple___Cedar_apple_rust": apple_cedar_rust
+      "Apple___healthy": apple_healthy
+      "Grape___Black_rot": grape_black_rot
+      "Grape___Esca_(Black_Measles)": grape_esca
+      "Grape___Leaf_blight_(Isariopsis_Leaf_Spot)": grape_leaf_blight
+      "Grape___healthy": grape_healthy
+      "Orange___Haunglongbing_(Citrus_greening)": citrus_greening_hlb
+      "Peach___Bacterial_spot": peach_bacterial_spot
+      "Peach___healthy": peach_healthy
+      "Pepper,_bell___Bacterial_spot": pepper_bacterial_spot
+      "Pepper,_bell___healthy": pepper_healthy
+      "Potato___Early_blight": potato_early_blight
+      "Potato___Late_blight": potato_late_blight
+      "Potato___healthy": potato_healthy
+      "Squash___Powdery_mildew": cucurbit_powdery_mildew
+      "Tomato___Bacterial_spot": tomato_bacterial_spot
+      "Tomato___Early_blight": tomato_early_blight
+      "Tomato___Late_blight": tomato_late_blight
+      "Tomato___Leaf_Mold": tomato_leaf_mold
+      "Tomato___Septoria_leaf_spot": tomato_septoria
+      "Tomato___Spider_mites Two-spotted_spider_mite": tomato_spider_mites
+      "Tomato___Target_Spot": tomato_target_spot
+      "Tomato___Tomato_Yellow_Leaf_Curl_Virus": tomato_tylcv
+      "Tomato___Tomato_mosaic_virus": tomato_mosaic_virus
+      "Tomato___healthy": tomato_healthy
+      # Out-of-scope PV crops excluded (PlantDoc provides field out-of-scope leaves for `unknown`)
+      "Blueberry___healthy": EXCLUDE
+      "Cherry_(including_sour)___Powdery_mildew": EXCLUDE
+      "Cherry_(including_sour)___healthy": EXCLUDE
+      "Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot": EXCLUDE
+      "Corn_(maize)___Common_rust_": EXCLUDE
+      "Corn_(maize)___Northern_Leaf_Blight": EXCLUDE
+      "Corn_(maize)___healthy": EXCLUDE
+      "Raspberry___healthy": EXCLUDE
+      "Soybean___healthy": EXCLUDE
+      "Strawberry___Leaf_scorch": EXCLUDE
+      "Strawberry___healthy": EXCLUDE
+
+  - name: nonplant_unknown
+    root: "data/processed/nonplant_cache"
+    absolute_to_repo: true
+    domain: field
+    priority: 1
+    classes:
+      "pet": unknown
+      "food": unknown
+      "human": unknown
+      "tinyimagenet": unknown

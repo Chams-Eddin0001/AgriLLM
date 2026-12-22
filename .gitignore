@@ -66,6 +66,10 @@ web/node_modules/
 web/.next/
 web/out/
 data/user/
+data/vision_dataset_v3/
+data/vision_frozen_test/
+data/vision_user_photos/*
+!data/vision_user_photos/README.md
 *.sqlite*
 *.db
 models/

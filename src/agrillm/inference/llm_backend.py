@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
 import re
 import threading
@@ -24,6 +25,8 @@ from typing import Any, Optional
 
 import numpy as np
 import torch
+
+logger = logging.getLogger(__name__)
 
 VALID_LANGS = ("ar", "tn", "fr", "en")
 DEFAULT_BASE = "unsloth/gemma-3-4b-it-unsloth-bnb-4bit"
@@ -581,6 +584,38 @@ def _parse_candidates(val: Any) -> list[dict[str, str]]:
     return out
 
 
+def _repair_truncated_json(text: str) -> Optional[dict[str, Any]]:
+    """Best-effort repair for truncated JSON output from VLM."""
+    try:
+        res = json.loads(text)
+        if isinstance(res, dict):
+            return res
+    except Exception:
+        pass
+
+    # Strip trailing incomplete key/colon before attempting closure
+    cleaned = re.sub(r',\s*"[^"]*"\s*:\s*$', "", text.rstrip())
+    cleaned = re.sub(r',\s*"[^"]*$', "", cleaned)
+    candidates_to_try = [cleaned]
+    last_comma = cleaned.rfind(",")
+    if last_comma != -1:
+        candidates_to_try.append(cleaned[:last_comma])
+
+    for cand in candidates_to_try:
+        quotes = len(re.findall(r'(?<!\\)"', cand))
+        repaired = cand + ('"' if quotes % 2 != 0 else "")
+        open_curly = repaired.count("{") - repaired.count("}")
+        open_square = repaired.count("[") - repaired.count("]")
+        repaired += ("]" * max(0, open_square)) + ("}" * max(0, open_curly))
+        try:
+            res = json.loads(repaired)
+            if isinstance(res, dict):
+                return res
+        except Exception:
+            pass
+    return None
+
+
 def _parse_diagnose_json(raw_text: str, lang_eff: str, crop_hint: Optional[str] = None) -> dict[str, Any]:
     text = raw_text.strip()
     fence = re.search(r"```(?:json)?\s*(\{.*)", text, re.DOTALL)
@@ -591,38 +626,14 @@ def _parse_diagnose_json(raw_text: str, lang_eff: str, crop_hint: Optional[str] 
         if start != -1:
             text = text[start:]
 
-    data = None
-    try:
-        data = json.loads(text)
-    except Exception:
-        # 1. Attempt quote closure & bracket balancing for truncated JSON
-        quotes = len(re.findall(r'(?<!\\)"', text))
-        repaired = text + ('"' if quotes % 2 != 0 else '')
-        open_curly = repaired.count('{') - repaired.count('}')
-        open_square = repaired.count('[') - repaired.count(']')
-        repaired += (']' * max(0, open_square)) + ('}' * max(0, open_curly))
-        try:
-            data = json.loads(repaired)
-        except Exception:
-            # 2. Fallback: trim to last comma and balance
-            last_comma = text.rfind(',')
-            if last_comma != -1:
-                sub = text[:last_comma]
-                open_c = sub.count('{') - sub.count('}')
-                open_s = sub.count('[') - sub.count(']')
-                sub += (']' * max(0, open_s)) + ('}' * max(0, open_c))
-                try:
-                    data = json.loads(sub)
-                except Exception:
-                    data = None
+    data = _repair_truncated_json(text)
 
     if not isinstance(data, dict):
-        # Graceful fallback: never crash with 422 if VLM generated irregular text
         return {
             "is_plant": True,
             "crop": None,
             "likely_disease": None,
-            "confidence": 0.5,
+            "confidence": 0.0,
             "visible_signs": [text[:120]] if text else [],
             "candidates": [],
             "diagnosis_status": "uncertain",
@@ -630,6 +641,9 @@ def _parse_diagnose_json(raw_text: str, lang_eff: str, crop_hint: Optional[str] 
             "cure": {"organic": [], "chemical": [], "prevention": []},
             "needs_better_photo": True,
             "disclaimer": DIAGNOSE_DISCLAIMER.get(lang_eff, DIAGNOSE_DISCLAIMER["en"]),
+            "engine": "vlm",
+            "top_probabilities": [],
+            "note": None,
         }
 
     is_plant = bool(data.get("is_plant", False))
@@ -658,19 +672,17 @@ def _parse_diagnose_json(raw_text: str, lang_eff: str, crop_hint: Optional[str] 
         needs_better_photo = False
         diagnosis_status = "not_plant"
     else:
-        # Detect physical damage or disease tokens across all visual outputs
         all_sign_text = " ".join(visible_signs + raw_symptoms).lower()
         has_damage_signs = _has_keyword_boundary(all_sign_text, _DAMAGE_KEYWORDS)
         has_hole_signs = _has_keyword_boundary(all_sign_text, _HOLE_DAMAGE_KEYWORDS)
 
-        # If abnormal signs are present, purge contradictory 'healthy' labels
+        # Safety guard: if damage signs are present, never allow "healthy"
         if has_damage_signs:
             visible_signs = [s for s in visible_signs if s.strip().lower() not in ("healthy", "sain", "سليم", "نبات سليم")]
             raw_symptoms = [s for s in raw_symptoms if s.strip().lower() not in ("healthy", "sain", "سليم", "نبات سليم")]
             if raw_status == "healthy":
                 raw_status = "uncertain"
 
-        # Localize visible_signs and symptoms to user language, and deduplicate
         visible_signs = [_localize_term(s, lang_eff) for s in visible_signs]
         seen: set[str] = set()
         deduped: list[str] = []
@@ -682,12 +694,13 @@ def _parse_diagnose_json(raw_text: str, lang_eff: str, crop_hint: Optional[str] 
         visible_signs = deduped
         symptoms = [_localize_term(s, lang_eff) for s in raw_symptoms] or visible_signs
 
-        # Synthesize leaf-chewing / pest candidate if holes or chewed edges were observed
+        # Keyword/marker heuristics may ONLY add "possible" (low-likelihood) suggestions.
+        # They MUST NOT upgrade diagnosis_status to "preliminary" or "healthy".
         if has_hole_signs and not candidates:
             c_name = (
-                "تآكل أو ثقوب ناتجة عن حشرات/يرقات قارضة (أو مرض التثقب)" if lang_eff == "ar" else (
-                    "Dégâts d'insectes défoliateurs ou criblure" if lang_eff == "fr" else
-                    "Leaf chewing pest damage or shot-hole disease"
+                "احتمال محتمل: تآكل أو ثقوب ناتجة عن حشرات/يرقات قارضة" if lang_eff == "ar" else (
+                    "Suggestion possible : dégâts d'insectes défoliateurs ou criblure" if lang_eff == "fr" else
+                    "Possible suggestion: leaf chewing pest damage or shot-hole"
                 )
             )
             c_match = (
@@ -699,13 +712,10 @@ def _parse_diagnose_json(raw_text: str, lang_eff: str, crop_hint: Optional[str] 
             candidates = [{
                 "disease_id": "leaf_chewing_pest",
                 "display_name": c_name,
-                "likelihood": "medium",
+                "likelihood": "low",
                 "matching_signs": c_match,
             }]
-            if not likely_disease or likely_disease.lower() in ("healthy", "sain", "سليم", "unknown"):
-                likely_disease = c_name
 
-        # Compare observed signs against dataset disease markers before falling back
         if has_damage_signs and not candidates:
             from agrillm.inference.disease_catalog import match_diseases_by_markers
 
@@ -717,77 +727,24 @@ def _parse_diagnose_json(raw_text: str, lang_eff: str, crop_hint: Optional[str] 
                 top_k=2,
             )
             if marker_matches:
+                for m in marker_matches:
+                    m["likelihood"] = "low"
                 candidates = marker_matches
-                if not likely_disease or likely_disease.lower() in ("healthy", "sain", "سليم", "unknown", "none", ""):
-                    if len(marker_matches) >= 2:
-                        sep = " أو " if lang_eff == "ar" else (" ou " if lang_eff == "fr" else " or ")
-                        likely_disease = f"{marker_matches[0]['display_name']}{sep}{marker_matches[1]['display_name']}"
-                    else:
-                        likely_disease = marker_matches[0]["display_name"]
-
-        # Synthesize a generic damage candidate only when no catalog markers matched
-        if has_damage_signs and not candidates:
-            # Collect the localized damage tokens for the matching_signs field
-            damage_tokens = [s for s in visible_signs
-                             if s.strip().lower() not in ("ورقة نباتية", "أوراق النبات",
-                                                          "plant leaf", "plant leaves",
-                                                          "feuille de plante", "feuilles de la plante",
-                                                          "أنسجة سليمة", "healthy tissue", "tissus sains")]
-            g_name = (
-                "إصابة أو ضرر مرئي غير محدد — يُنصح باستشارة مهندس فلاحي" if lang_eff == "ar" else (
-                    "Dommage ou infection visible non identifié — consultez un agronome" if lang_eff == "fr" else
-                    "Visible damage or infection — consult an agricultural expert"
-                )
-            )
-            g_match = " ، ".join(damage_tokens[:4]) if damage_tokens else ""
-            candidates = [{
-                "disease_id": "unidentified_damage",
-                "display_name": g_name,
-                "likelihood": "medium",
-                "matching_signs": g_match,
-            }]
-            if not likely_disease or likely_disease.lower() in ("healthy", "sain", "سليم", "unknown", "none", ""):
-                likely_disease = g_name
 
         top_is_unknown = bool(candidates and candidates[0]["disease_id"].lower() == "unknown")
 
-        # -------------------------------------------------------------------
-        # KEY RULE: If the system read and described damage signs from the
-        # photo, the photo WAS clear enough — never say "photo unclear".
-        # Only flag needs_better_photo when NO damage signs were detected AND
-        # confidence is very low.
-        # -------------------------------------------------------------------
-        if has_damage_signs:
-            needs_better_photo = False
-        elif confidence < 0.5:
-            needs_better_photo = True
-
-        # Determine if we have actionable findings (real signs + real candidates)
-        has_actionable_diagnosis = bool(
-            has_damage_signs
-            and candidates
-            and not top_is_unknown
-        )
-
-        if has_actionable_diagnosis:
-            # We found real damage + matched candidate — show the diagnosis
-            diagnosis_status = "preliminary"
-            needs_better_photo = False
-            if likely_disease and likely_disease.lower() not in ("healthy", "sain", "سليم", "unknown", "none", ""):
-                pass  # keep likely_disease as is
-            else:
-                likely_disease = candidates[0]["display_name"]
-        elif needs_better_photo or top_is_unknown:
-            diagnosis_status = "uncertain"
-            if top_is_unknown or confidence < 0.45:
-                likely_disease = None
-        elif raw_status == "uncertain" and not has_damage_signs:
-            diagnosis_status = "uncertain"
-            likely_disease = None
-        elif raw_status == "healthy" and not has_damage_signs and not candidates:
+        # Determine final status strictly respecting VLM uncertainty & confidence gating
+        if raw_status == "healthy" and not has_damage_signs and not candidates and confidence >= 0.55:
             diagnosis_status = "healthy"
             likely_disease = None
-        elif likely_disease and likely_disease.lower() not in ("healthy", "sain", "سليم", "unknown", "none"):
+            needs_better_photo = False
+        elif (
+            raw_status == "preliminary"
+            and confidence >= 0.55
+            and not top_is_unknown
+            and likely_disease
+            and likely_disease.lower() not in ("healthy", "sain", "سليم", "unknown", "none")
+        ):
             diagnosis_status = "preliminary"
             if not candidates:
                 candidates = [{
@@ -796,55 +753,19 @@ def _parse_diagnose_json(raw_text: str, lang_eff: str, crop_hint: Optional[str] 
                     "likelihood": "high" if confidence >= 0.7 else "medium",
                     "matching_signs": symptoms[0] if symptoms else "",
                 }]
-        elif candidates:
+        elif raw_status == "" and confidence >= 0.55 and not top_is_unknown and likely_disease and candidates:
             diagnosis_status = "preliminary"
-            if not likely_disease or likely_disease.lower() in ("healthy", "sain", "سليم", "unknown"):
-                likely_disease = candidates[0]["display_name"]
-        elif not has_damage_signs:
-            diagnosis_status = "healthy" if raw_status == "healthy" else "uncertain"
-            likely_disease = None
         else:
-            # Has damage signs but no specific candidate matched
             diagnosis_status = "uncertain"
             likely_disease = None
+            if confidence < 0.55 or top_is_unknown or not has_damage_signs:
+                needs_better_photo = True
 
         cure_raw = data.get("cure") if isinstance(data.get("cure"), dict) else {}
         cure_org = _to_str_list(cure_raw.get("organic"))
         cure_chem = _to_str_list(cure_raw.get("chemical"))
         cure_prev = _to_str_list(cure_raw.get("prevention"))
 
-        # Ground pest cures if leaf chewing / holes are identified but cure list was empty
-        if has_hole_signs and not cure_org:
-            cure_org = [
-                "فحص الجوانب السفلية للأوراق والسيقان يدوياً لإزالة اليرقات أو الحشرات القارضة",
-                "الرش بمستخلص زيت النيم الطبيعي أو صابون البوتاسيوم الزراعي عند الغروب",
-                "استخدام مستحضر بكتيريا باسيلوس ثورينجينسيس (Bt) المتخصصة لمكافحة يرقات الفراشات والديدان",
-            ] if lang_eff == "ar" else (
-                [
-                    "Inspecter le revers des feuilles pour éliminer manuellement chenilles et larves",
-                    "Pulvériser de l'huile de neem ou du savon noir horticole en soirée",
-                    "Appliquer du Bacillus thuringiensis (Bt) spécifique contre les chenilles défoliatrices",
-                ] if lang_eff == "fr" else [
-                    "Handpick caterpillars or beetles from leaf undersides and stems",
-                    "Spray neem oil or horticultural potassium soap in early evening",
-                    "Apply Bacillus thuringiensis (Bt) targeted specifically against leaf-eating caterpillars",
-                ]
-            )
-        if has_hole_signs and not cure_prev:
-            cure_prev = [
-                "إزالة الأعشاب الضارة وبقايا المحاصيل المصابة المحيطة بالمزرعة",
-                "تركيب مصائد لاصقة أو فرمونية لمراقبة تعداد الحشرات البالغة في وقت مبكر",
-            ] if lang_eff == "ar" else (
-                [
-                    "Nettoyer les adventices et résidus de récoltes infestés autour des parcelles",
-                    "Installer des pièges collants ou à phéromones pour surveiller les ravageurs adultes",
-                ] if lang_eff == "fr" else [
-                    "Remove weeds and infested crop residues around planting beds",
-                    "Install sticky or pheromone traps to monitor adult flying insects early",
-                ]
-            )
-
-        # Ground cures per matched disease (or advise consulting an agricultural engineer if no cure)
         if diagnosis_status == "preliminary" and candidates:
             from agrillm.inference.disease_catalog import get_disease_cures
 
@@ -866,16 +787,6 @@ def _parse_diagnose_json(raw_text: str, lang_eff: str, crop_hint: Optional[str] 
                     for item in c_cures["prevention"]:
                         if item not in cure_prev:
                             cure_prev.append(item)
-            elif not real_cands and not cure_org:
-                cure_org.append(
-                    "لا يوجد علاج محدد لعدم تطابق العلامات مع مرض معروف — يُنصح باستشارة مهندس فلاحي."
-                    if lang_eff == "ar"
-                    else (
-                        "Aucun traitement spécifique identifié — consultez un ingénieur agronome."
-                        if lang_eff == "fr"
-                        else "No specific cure matched — consult an agricultural engineer."
-                    )
-                )
 
         cure = {
             "organic": cure_org,
@@ -895,6 +806,9 @@ def _parse_diagnose_json(raw_text: str, lang_eff: str, crop_hint: Optional[str] 
         "cure": cure,
         "needs_better_photo": needs_better_photo,
         "disclaimer": DIAGNOSE_DISCLAIMER.get(lang_eff, DIAGNOSE_DISCLAIMER["en"]),
+        "engine": "vlm",
+        "top_probabilities": [],
+        "note": None,
     }
 
 
@@ -964,6 +878,104 @@ class Retriever:
         agri_max = float(np.max(self._agri_emb @ q))
         offtopic_max = float(np.max(self._offtopic_emb @ q))
         return offtopic_max > agri_max + 0.025
+
+
+def _run_classifier_diagnose(
+    classifier: Any,
+    retriever: Any,
+    image_base64: str,
+    crop: Optional[str],
+    lang_eff: str,
+) -> dict[str, Any]:
+    """Run local VisionClassifier fast-path with strict crop support & gating."""
+    import io
+    from PIL import Image
+    from agrillm.inference.disease_catalog import get_disease_cures
+    from agrillm.inference.vision_classifier import (
+        photo_guidance_message,
+        unsupported_crop_message,
+    )
+
+    if crop and crop.strip() and not classifier.is_crop_supported(crop):
+        msg = unsupported_crop_message(lang_eff)
+        return {
+            "unsupported_crop": True,
+            "is_plant": True,
+            "crop": crop,
+            "likely_disease": None,
+            "confidence": 0.0,
+            "visible_signs": [msg],
+            "candidates": [],
+            "diagnosis_status": "uncertain",
+            "symptoms": [],
+            "cure": {"organic": [], "chemical": [], "prevention": []},
+            "needs_better_photo": False,
+            "disclaimer": DIAGNOSE_DISCLAIMER.get(lang_eff, DIAGNOSE_DISCLAIMER["en"]),
+            "engine": "classifier",
+            "top_probabilities": [],
+            "note": msg,
+        }
+
+    img_bytes = base64.b64decode(image_base64)
+    pil_img = Image.open(io.BytesIO(img_bytes))
+    preds = classifier.predict(pil_img, crop=crop, top_k=3)
+    top_probs = [
+        {"class_id": p["class_id"], "probability": p["probability"]}
+        for p in preds
+    ]
+    status, candidates, likely_disease, conf = classifier.format_candidates(preds, lang=lang_eff)
+
+    if status == "uncertain":
+        guidance = photo_guidance_message(lang_eff)
+        return {
+            "is_plant": True,
+            "crop": crop,
+            "likely_disease": None,
+            "confidence": round(conf, 3),
+            "visible_signs": [guidance],
+            "candidates": candidates,
+            "diagnosis_status": "uncertain",
+            "symptoms": [guidance],
+            "cure": {"organic": [], "chemical": [], "prevention": []},
+            "needs_better_photo": True,
+            "disclaimer": DIAGNOSE_DISCLAIMER.get(lang_eff, DIAGNOSE_DISCLAIMER["en"]),
+            "engine": "classifier",
+            "top_probabilities": top_probs,
+            "note": guidance,
+        }
+
+    cures: dict[str, list[str]] = {"organic": [], "chemical": [], "prevention": []}
+    if status == "preliminary" and candidates:
+        cures = get_disease_cures(
+            candidates[0]["disease_id"],
+            lang=lang_eff,
+            display_name=likely_disease,
+        )
+        if likely_disease and retriever:
+            hits = retriever.search(f"{crop or ''} {likely_disease}", k=2)
+            for h in hits:
+                txt = h.get("text", "")
+                if any(k in txt for k in ("مكافحة", "علاج", "رش", "وقاية", "traitement", "lutte")):
+                    snippet = txt[:180]
+                    if snippet not in cures["organic"]:
+                        cures["organic"].append(snippet)
+
+    return {
+        "is_plant": True,
+        "crop": crop,
+        "likely_disease": likely_disease,
+        "confidence": round(conf, 3),
+        "visible_signs": [f"تطابق سمات {likely_disease}"] if likely_disease else [],
+        "candidates": candidates,
+        "diagnosis_status": status,
+        "symptoms": [f"أعراض {likely_disease}"] if likely_disease else [],
+        "cure": cures,
+        "needs_better_photo": False,
+        "disclaimer": DIAGNOSE_DISCLAIMER.get(lang_eff, DIAGNOSE_DISCLAIMER["en"]),
+        "engine": "classifier",
+        "top_probabilities": top_probs,
+        "note": None,
+    }
 
 
 class GGUFGenerator:
@@ -1060,7 +1072,7 @@ class GGUFGenerator:
         mime_type: str = "image/jpeg",
         crop: Optional[str] = None,
         lang: Optional[str] = None,
-        max_new_tokens: int = 380,
+        max_new_tokens: int = 768,
         temperature: float = 0.1,
     ) -> dict[str, Any]:
         if lang is not None and lang not in VALID_LANGS:
@@ -1070,47 +1082,49 @@ class GGUFGenerator:
                 "Vision projector (mmproj) not loaded. Set AGRILLM_MMPROJ_PATH or place checkpoints/mmproj-*.gguf."
             )
         lang_eff = "ar" if lang == "tn" else (lang or "ar")
+        has_vlm = getattr(self.llm, "chat_handler", None) is not None
+        unsupported_note: Optional[str] = None
 
         # Fast-path: Sub-second dedicated vision classifier (<150ms)
         if getattr(self, "classifier", None) is not None:
             try:
-                import io
-                from PIL import Image
-
-                img_bytes = base64.b64decode(image_base64)
-                pil_img = Image.open(io.BytesIO(img_bytes))
-                preds = self.classifier.predict(pil_img, crop=crop, top_k=3)
-                status, candidates, likely_disease, conf = self.classifier.format_candidates(preds, lang=lang_eff)
-                if status in ("healthy", "preliminary") or not getattr(self.llm, "chat_handler", None):
-                    cures = {"organic": [], "chemical": [], "prevention": []}
-                    if likely_disease and self.retriever:
-                        hits = self.retriever.search(f"{crop or ''} {likely_disease}", k=2)
-                        for h in hits:
-                            txt = h.get("text", "")
-                            if any(k in txt for k in ("مكافحة", "علاج", "رش", "وقاية", "traitement", "lutte")):
-                                cures["organic"].append(txt[:180])
-                    return {
-                        "is_plant": True,
-                        "crop": crop,
-                        "likely_disease": likely_disease,
-                        "confidence": round(conf, 3),
-                        "visible_signs": [f"تطابق سمات {likely_disease}"] if likely_disease else [],
-                        "candidates": candidates,
-                        "diagnosis_status": status,
-                        "symptoms": [f"أعراض {likely_disease}"] if likely_disease else [],
-                        "cure": cures,
-                        "needs_better_photo": False,
-                        "disclaimer": DIAGNOSE_DISCLAIMER.get(lang_eff, DIAGNOSE_DISCLAIMER["en"]),
-                    }
-            except Exception:
-                pass  # Fall through to VLM
+                clf_out = _run_classifier_diagnose(
+                    self.classifier,
+                    self.retriever,
+                    image_base64=image_base64,
+                    crop=crop,
+                    lang_eff=lang_eff,
+                )
+                if clf_out.pop("unsupported_crop", False):
+                    unsupported_note = clf_out.get("note")
+                    if not has_vlm:
+                        return clf_out
+                    # Fall through to VLM for a labeled visual description ONLY (no diagnosis)
+                else:
+                    top_is_unknown = bool(
+                        clf_out.get("top_probabilities")
+                        and clf_out["top_probabilities"][0]["class_id"].lower() == "unknown"
+                    )
+                    if clf_out["diagnosis_status"] in ("healthy", "preliminary") or top_is_unknown or not has_vlm:
+                        return clf_out
+                    # Otherwise (ambiguous/uncertain plant leaf), fall through to VLM if available
+            except Exception as exc:
+                logger.exception("Vision classifier fast-path failed; falling back to VLM: %s", exc)
 
         from agrillm.inference.disease_catalog import format_catalog_for_prompt
-        catalog_text = format_catalog_for_prompt(crop, lang_eff)
-        sys_prompt = f"{DIAGNOSE_SYSTEM.get(lang_eff, DIAGNOSE_SYSTEM['en'])}\n\nAllowed disease catalog:\n{catalog_text}"
-        user_text = DIAGNOSE_USER_PROMPT.get(lang_eff, DIAGNOSE_USER_PROMPT["en"])
-        if crop:
-            user_text = f"Crop selected by farmer: {crop.strip()}. {user_text}"
+        if unsupported_note:
+            sys_prompt = (
+                f"{DIAGNOSE_SYSTEM.get(lang_eff, DIAGNOSE_SYSTEM['en'])}\n"
+                "IMPORTANT: This crop is not supported for automated disease diagnosis. "
+                "ONLY describe visible physical signs in `visible_signs`, set `diagnosis_status=\"uncertain\"`, and `likely_disease=null`."
+            )
+            user_text = f"Crop selected by farmer: {crop.strip()}. Describe visible signs only without diagnosing."
+        else:
+            catalog_text = format_catalog_for_prompt(crop, lang_eff)
+            sys_prompt = f"{DIAGNOSE_SYSTEM.get(lang_eff, DIAGNOSE_SYSTEM['en'])}\n\nAllowed disease catalog:\n{catalog_text}"
+            user_text = DIAGNOSE_USER_PROMPT.get(lang_eff, DIAGNOSE_USER_PROMPT["en"])
+            if crop:
+                user_text = f"Crop selected by farmer: {crop.strip()}. {user_text}"
 
         messages = [
             {"role": "system", "content": sys_prompt},
@@ -1134,7 +1148,16 @@ class GGUFGenerator:
                 response_format={"type": "json_object", "schema": DIAGNOSE_JSON_SCHEMA},
             )
         raw = response["choices"][0]["message"].get("content", "")
-        return _parse_diagnose_json(raw, lang_eff, crop_hint=crop)
+        parsed = _parse_diagnose_json(raw, lang_eff, crop_hint=crop)
+        if unsupported_note:
+            # Never issue a diagnosis for an unsupported crop — description only
+            parsed["diagnosis_status"] = "uncertain"
+            parsed["likely_disease"] = None
+            parsed["candidates"] = []
+            parsed["cure"] = {"organic": [], "chemical": [], "prevention": []}
+            parsed["engine"] = "vlm"
+            parsed["note"] = unsupported_note
+        return parsed
 
 
 class LLMGenerator:
@@ -1297,36 +1320,18 @@ class LLMGenerator:
         mime_type: str = "image/jpeg",
         crop: Optional[str] = None,
         lang: Optional[str] = None,
-        max_new_tokens: int = 380,
+        max_new_tokens: int = 768,
         temperature: float = 0.1,
     ) -> dict[str, Any]:
         if not self.vision_enabled or self.classifier is None:
             raise RuntimeError("Vision classifier not loaded for LLMGenerator.")
         lang_eff = "ar" if lang == "tn" else (lang or "ar")
-        import io
-        from PIL import Image
-
-        img_bytes = base64.b64decode(image_base64)
-        pil_img = Image.open(io.BytesIO(img_bytes))
-        preds = self.classifier.predict(pil_img, crop=crop, top_k=3)
-        status, candidates, likely_disease, conf = self.classifier.format_candidates(preds, lang=lang_eff)
-        cures = {"organic": [], "chemical": [], "prevention": []}
-        if likely_disease and self.retriever:
-            hits = self.retriever.search(f"{crop or ''} {likely_disease}", k=2)
-            for h in hits:
-                txt = h.get("text", "")
-                if any(k in txt for k in ("مكافحة", "علاج", "رش", "وقاية", "traitement", "lutte")):
-                    cures["organic"].append(txt[:180])
-        return {
-            "is_plant": True,
-            "crop": crop,
-            "likely_disease": likely_disease,
-            "confidence": round(conf, 3),
-            "visible_signs": [f"تطابق سمات {likely_disease}"] if likely_disease else [],
-            "candidates": candidates,
-            "diagnosis_status": status,
-            "symptoms": [f"أعراض {likely_disease}"] if likely_disease else [],
-            "cure": cures,
-            "needs_better_photo": False,
-            "disclaimer": DIAGNOSE_DISCLAIMER.get(lang_eff, DIAGNOSE_DISCLAIMER["en"]),
-        }
+        out = _run_classifier_diagnose(
+            self.classifier,
+            self.retriever,
+            image_base64=image_base64,
+            crop=crop,
+            lang_eff=lang_eff,
+        )
+        out.pop("unsupported_crop", None)
+        return out

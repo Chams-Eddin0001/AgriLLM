@@ -412,6 +412,8 @@ async def upload_photo_and_diagnose(
                 "cure": {"organic": [], "chemical": [], "prevention": []},
                 "needs_better_photo": True,
                 "disclaimer": f"Vision diagnosis unavailable: {exc}",
+                "engine": "unavailable",
+                "top_probabilities": [],
             }
     else:
         diagnosis = {
@@ -426,6 +428,8 @@ async def upload_photo_and_diagnose(
             "cure": {"organic": [], "chemical": [], "prevention": []},
             "needs_better_photo": True,
             "disclaimer": "Vision model not loaded on server. Photo saved securely with EXIF stripped.",
+            "engine": "unavailable",
+            "top_probabilities": [],
         }
 
     if is_supabase_configured():

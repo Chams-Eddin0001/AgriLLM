@@ -97,17 +97,19 @@ class CureAdvice(BaseModel):
     prevention: list[str] = []
 
 
-class DiagnoseRequest(BaseModel):
-    image_base64: str = Field(..., min_length=16, max_length=6_000_000)
-    crop: Optional[str] = Field(None, max_length=100)
-    lang: Optional[str] = Field(None, description="ar | tn | fr | en")
-
-
 class DiagnoseCandidate(BaseModel):
     disease_id: str = "unknown"
     display_name: str = "غير مؤكد"
     likelihood: str = "medium"
     matching_signs: str = ""
+    probability: Optional[float] = None
+    review_required: Optional[bool] = None
+
+
+class DiagnoseRequest(BaseModel):
+    image_base64: str = Field(..., min_length=16, max_length=6_000_000)
+    crop: Optional[str] = Field(None, max_length=100)
+    lang: Optional[str] = Field(None, description="ar | tn | tn | fr | en")
 
 
 class DiagnoseResponse(BaseModel):
@@ -122,6 +124,9 @@ class DiagnoseResponse(BaseModel):
     cure: CureAdvice = Field(default_factory=CureAdvice)
     needs_better_photo: bool = False
     disclaimer: str = ""
+    engine: str = "vlm"
+    top_probabilities: list[dict[str, Any]] = []
+    note: Optional[str] = None
 
 
 def _check_key(x_api_key: Optional[str] = Header(default=None)) -> None:
@@ -209,15 +214,16 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     def health():
+        gen = getattr(app.state, "gen", None) or state["gen"]
         return {
             "status": "ok",
-            "model_loaded": state["gen"] is not None,
-            "vision_enabled": bool(getattr(state["gen"], "vision_enabled", False)),
+            "model_loaded": gen is not None,
+            "vision_enabled": bool(getattr(gen, "vision_enabled", False)),
         }
 
     @app.post("/generate", response_model=GenerateResponse, dependencies=[Depends(_check_key)])
     def generate(req: GenerateRequest):
-        gen = state["gen"]
+        gen = getattr(app.state, "gen", None) or state["gen"]
         if gen is None:
             raise HTTPException(
                 status_code=503,
@@ -240,7 +246,7 @@ def create_app() -> FastAPI:
 
     @app.post("/diagnose", response_model=DiagnoseResponse, dependencies=[Depends(_check_key)])
     def diagnose(req: DiagnoseRequest):
-        gen = state["gen"]
+        gen = getattr(app.state, "gen", None) or state["gen"]
         if gen is None:
             raise HTTPException(
                 status_code=503,
